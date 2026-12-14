@@ -1812,35 +1812,63 @@ if (FOTO_ON) {
   $("#fotoDel").addEventListener("click", clearFoto);
 } else { const fb = document.getElementById("fotoBox"); if (fb) fb.remove(); }
 
-/* ---------- actualización rápida: «ya volvió» ---------- */
+/* ---------- actualización rápida: toggles de estado ---------- */
+// Luz, Agua, Señal y «Señal inestable» arrancan igual que el último reporte y solo eligen: tocarlos no envía nada.
+// El árbol va aparte, más abajo. Confirmar compara contra el último reporte: si nada difiere manda «sigo igual»;
+// si algo difiere manda todos los cambios juntos en un solo reporte.
+let qLuz = false, qAgua = false, qSenal = false, qInestable = false, qArbolLev = false;
+const qNivel = () => (qSenal ? (qInestable ? 1 : 2) : 0);
+function qKeys() {
+  const m = ls.get("sb_mine", null); if (!m) return [];
+  const out = [];
+  if (qLuz !== !!m.luz) out.push(qLuz ? "luz1" : "luz0");
+  if (qAgua !== !!m.agua) out.push(qAgua ? "agua1" : "agua0");
+  if (qNivel() !== lvl(m)) out.push("sen" + qNivel());
+  if (qArbolLev) out.push("arbol0");
+  return out;
+}
+function paintQuick() {
+  const set = (id, v) => { const el = $(id); if (el) el.setAttribute("aria-checked", String(v)); };
+  set("#qTglLuz", qLuz); set("#qTglAgua", qAgua); set("#qTglSenal", qSenal);
+  const ti = $("#qTglInestable");
+  if (ti) { ti.disabled = !qSenal; ti.setAttribute("aria-checked", String(qSenal && qInestable)); }
+  $("#qHintLuz").textContent = qLuz ? "Tenés luz" : "No tenés luz";
+  $("#qHintAgua").textContent = qAgua ? "Tenés agua" : "No tenés agua";
+  $("#qHintSenal").textContent = !qSenal ? "Sin señal" : qInestable ? "Va y viene" : "Buena";
+  $("#qHintInestable").textContent = !qSenal ? "Activá Señal primero" : qInestable ? "Va y viene" : "Estable";
+  const tb = $("#qTreeBtn");
+  if (tb && tb.dataset.k === "arbol0") tb.setAttribute("aria-pressed", String(qArbolLev));
+  const qc = $("#qConfirm");
+  qc.disabled = false;
+  qc.textContent = qKeys().length ? "Confirmar: hubo cambios" : "Confirmar: sigo igual";
+}
 function renderQuick(mine) {
   const q = $("#quick");
   q.hidden = !mine; $("#orTxt").hidden = !mine;
   if (!mine) return;
   const f = mine.barrio_id && BY_ID[mine.barrio_id];
-  $("#quickTxt").textContent = "Último reporte " + ago(mine.created_at) + (f ? " · " + nomB(f) : "") + ". ¿Qué cambió?";
-  const L = lvl(mine);
-  const btns = [
-    mine.luz ? ["luz0", "Se cortó la luz", "badb"] : ["luz1", "Volvió la luz", "good"],
-    mine.agua ? ["agua0", "Se cortó el agua", "badb"] : ["agua1", "Volvió el agua", "good"],
-    L === 2 ? ["sen0", "Se cayó la señal", "badb"] : ["sen2", "Volvió la señal", "good"],
-    L === 0 ? ["sen1", "La señal va y viene", "badb"] : L === 1 ? ["sen0", "Ahora sin señal", "badb"] : ["sen1", "La señal va y viene", "badb"],
-    ...(!ARBOL_ON ? [] : mine.arbol > 0 ? [["arbol0", "Ya levantaron el árbol", "good"]] : [["arbolForm", "Marcar un árbol caído", "badb"]]),
-    ["same", "Sigo igual (confirmar)", "same"]
-  ];
-  $("#qg").innerHTML = btns.map(([k, t, c]) => `<button class="${c}" data-k="${k}">${t}</button>`).join("");
+  $("#quickTxt").textContent = "Último reporte " + ago(mine.created_at) + (f ? " · " + nomB(f) : "") + ". ¿Sigue todo igual o algo cambió?";
+  qLuz = !!mine.luz; qAgua = !!mine.agua;
+  qSenal = lvl(mine) > 0; qInestable = lvl(mine) === 1; qArbolLev = false;
+  $("#qTree").innerHTML = !ARBOL_ON ? "" : mine.arbol > 0
+    ? `<button type="button" class="qtreebtn" id="qTreeBtn" data-k="arbol0" aria-pressed="false">Ya levantaron el árbol</button>`
+    : `<button type="button" class="qtreebtn" id="qTreeBtn" data-k="arbolForm">Marcar un árbol caído</button>`;
+  paintQuick();
   $("#qMine").innerHTML = miReporteHtml();
 }
-function quickRow(k) {
+function quickRow(keys) {
   const mine = ls.get("sb_mine", null); if (!mine) return null;
   const row = { device_id: deviceId, lat: mine.lat, lng: mine.lng, barrio_id: mine.barrio_id, luz: mine.luz, agua: mine.agua,
     senal_nivel: lvl(mine), operadora: mine.operadora, nota: null, sin_luz_desde: mine.luz ? null : mine.sin_luz_desde || null, recorte: !mine.luz && !!mine.recorte, ...(ARBOL_ON ? { arbol: mine.arbol == null ? null : mine.arbol } : {}), ...(FOTO_ON && mine.arbol > 0 && mine.foto ? { foto: mine.foto } : {}), ...(UBIC_ON && mine.arbol > 0 && mine.arbol_lat ? { arbol_lat: mine.arbol_lat, arbol_lng: mine.arbol_lng } : {}) };
-  if (k === "luz1") { row.luz = true; row.sin_luz_desde = null; row.recorte = false; }
-  if (k === "luz0") { row.luz = false; row.sin_luz_desde = new Date().toISOString(); row.recorte = true; }
-  if (k === "arbol0" || k === "arbolNo") { row.arbol = 0; if (FOTO_ON) row.foto = null; if (UBIC_ON) { row.arbol_lat = null; row.arbol_lng = null; } }
-  if (k === "agua1") row.agua = true;
-  if (k === "agua0") row.agua = false;
-  if (k.startsWith("sen")) row.senal_nivel = +k.slice(3);
+  const apply = (k) => {
+    if (k === "luz1") { row.luz = true; row.sin_luz_desde = null; row.recorte = false; }
+    if (k === "luz0") { row.luz = false; row.sin_luz_desde = new Date().toISOString(); row.recorte = true; }
+    if (k === "arbol0" || k === "arbolNo") { row.arbol = 0; if (FOTO_ON) row.foto = null; if (UBIC_ON) { row.arbol_lat = null; row.arbol_lng = null; } }
+    if (k === "agua1") row.agua = true;
+    if (k === "agua0") row.agua = false;
+    if (k.startsWith("sen")) row.senal_nivel = +k.slice(3);
+  };
+  (Array.isArray(keys) ? keys : [keys]).forEach(apply);
   row.senal = row.senal_nivel > 0;
   return row;
 }
@@ -1853,19 +1881,37 @@ async function quickSend(k) {
   return st;
 }
 const stMsg = (st, k) => (st === "sent" ? "¡Listo! " + QLABEL[k] + "." : st === "wait" ? "Anotado. Se envía en menos de un minuto." : "Sin conexión: guardado, se envía cuando vuelva la señal.");
+const multiMsg = (st, keys) => {
+  if (keys.length === 1) return stMsg(st, keys[0]);
+  if (st !== "sent") return stMsg(st, "same");
+  const txt = keys.map((k, i) => { const s = QLABEL[k] || k; return i ? s.charAt(0).toLowerCase() + s.slice(1) : s; }).join(", ");
+  return "¡Listo! " + txt + ".";
+};
 function irAPreguntaArbol() {
   if (ARBOL_ON) return abrirArbolForm();
   form.arbol = null; paintForm();
   setTimeout(() => { const q = $("#qArbol"); if (q) { q.scrollIntoView({ block: "center", behavior: "smooth" }); q.classList.add("hl"); setTimeout(() => q.classList.remove("hl"), 1600); } }, 320);
 }
-$("#qg").addEventListener("click", async (e) => {
+$("#qTglLuz").addEventListener("click", () => { qLuz = !qLuz; paintQuick(); });
+$("#qTglAgua").addEventListener("click", () => { qAgua = !qAgua; paintQuick(); });
+$("#qTglSenal").addEventListener("click", () => { qSenal = !qSenal; paintQuick(); });
+$("#qTglInestable").addEventListener("click", () => { if (qSenal) { qInestable = !qInestable; paintQuick(); } });
+$("#qTree").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-k]"); if (!b) return;
-  const k = b.dataset.k;
-  if (k === "arbolForm") return irAPreguntaArbol();
-  $$("#qg button").forEach((x) => (x.disabled = true));
+  if (b.dataset.k === "arbolForm") return irAPreguntaArbol();
+  qArbolLev = !qArbolLev; paintQuick();
+});
+$("#qConfirm").addEventListener("click", async () => {
+  const btn = $("#qConfirm");
+  btn.disabled = true;
+  $$("#qToggles button,#qTreeBtn").forEach((x) => (x.disabled = true));
   $("#qmsg").textContent = "Enviando…";
-  try { const st = await quickSend(k); $("#qmsg").textContent = stMsg(st, k); }
-  catch (er) { $("#qmsg").textContent = er.message || "No se pudo enviar."; renderQuick(ls.get("sb_mine", null)); }
+  try {
+    const keys = qKeys();
+    if (!keys.length) { const st = await quickSend("same"); $("#qmsg").textContent = stMsg(st, "same"); }
+    else { const st = await quickSend(keys); $("#qmsg").textContent = multiMsg(st, keys); }
+  } catch (er) { $("#qmsg").textContent = er.message || "No se pudo enviar."; renderQuick(ls.get("sb_mine", null)); }
+  finally { $$("#qToggles button").forEach((x) => (x.disabled = false)); const tb = $("#qTreeBtn"); if (tb) tb.disabled = false; paintQuick(); }
 });
 
 /* ---------- aviso: «¿cambió algo en tu zona?» ---------- */

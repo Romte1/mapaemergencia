@@ -229,9 +229,19 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
 #desdeSel{grid-template-columns:1fr}#desdeSel button{font-size:15px}
 .quick{background:var(--bg2);border-radius:14px;padding:12px;margin-bottom:14px}
 .quick h3{margin:0 0 2px;font-size:16px}.quick p{margin:0 0 10px;font-size:13px;color:var(--mut)}
-.qg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.qg button{min-height:52px;border-radius:12px;border:0;font-weight:650;font-size:15px;color:#fff;line-height:1.15;padding:4px 8px}
-.qg .good{background:var(--ok)}.qg .badb{background:var(--bad)}.qg .same{background:var(--ink);color:var(--bg);grid-column:1/-1}
+.stog{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:52px;border-radius:12px;border:2px solid var(--line);background:var(--bg);color:var(--ink);font-weight:650;font-size:16px;padding:8px 14px;margin-bottom:8px;text-align:left}
+.stog .stx{text-align:left}.stog .stx small{display:block;font-weight:400;font-size:12.5px;color:var(--mut);line-height:1.3}
+.stog .track{width:52px;height:30px;border-radius:999px;background:var(--line);flex:none;position:relative;transition:background .2s}
+.stog .knob{position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0004;transition:left .2s}
+.stog[aria-checked=true]{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 14%,var(--bg))}
+.stog[aria-checked=true] .track{background:var(--ok)}
+.stog[aria-checked=true] .knob{left:25px}
+.stog:disabled{opacity:.55;cursor:not-allowed}
+#qTree{margin-top:12px}
+.qtreebtn{width:100%;min-height:48px;border-radius:12px;border:2px solid var(--line);background:var(--bg);color:var(--ink);font-weight:650;font-size:15px;padding:6px 12px}
+.qtreebtn[aria-pressed=true]{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 14%,var(--bg))}
+.qtreebtn:disabled{opacity:.55}
+#qConfirm{margin-top:8px}
 .qmsg{font-size:13.5px;margin-top:8px;min-height:18px}
 .or{font-size:13px;color:var(--mut);text-align:center;margin:4px 0 10px}
 .err{color:var(--bad);font-size:14px;min-height:20px;margin:10px 0 4px}
@@ -252,7 +262,14 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
   <div class="quick" id="quick" hidden>
     <h3>Actualización rápida</h3>
     <p id="quickTxt"></p>
-    <div class="qg" id="qg"></div>
+    <div id="qToggles">
+      <button type="button" class="stog" id="qTglLuz" role="switch" aria-checked="false" aria-label="Luz"><span class="stx">Luz<small id="qHintLuz"></small></span><span class="track" aria-hidden="true"><span class="knob"></span></span></button>
+      <button type="button" class="stog" id="qTglAgua" role="switch" aria-checked="false" aria-label="Agua"><span class="stx">Agua<small id="qHintAgua"></small></span><span class="track" aria-hidden="true"><span class="knob"></span></span></button>
+      <button type="button" class="stog" id="qTglSenal" role="switch" aria-checked="false" aria-label="Señal de celular"><span class="stx">Señal<small id="qHintSenal"></small></span><span class="track" aria-hidden="true"><span class="knob"></span></span></button>
+      <button type="button" class="stog" id="qTglInestable" role="switch" aria-checked="false" aria-label="Señal inestable, va y viene"><span class="stx">Señal inestable<small id="qHintInestable"></small></span><span class="track" aria-hidden="true"><span class="knob"></span></span></button>
+    </div>
+    <div id="qTree"></div>
+    <button type="button" class="btn primary send" id="qConfirm">Confirmar: sigo igual</button>
     <div class="qmsg" id="qmsg" role="status"></div>
     <div class="qmine" id="qMine"></div>
   </div>
