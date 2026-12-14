@@ -18,7 +18,7 @@ Cubre Asunción y 9 ciudades vecinas: Lambaré, Fernando de la Mora, Villa Elisa
 
 1. Entrá a **mapaemergencia.org** desde el celular.
 2. Tocá **Reportar**, marcá dónde estás y contá si tenés **luz**, **agua** y **señal**. Tarda menos de un minuto y no hace falta registrarse.
-3. Cuando algo cambie, por ejemplo que volvió la luz, tocá **Actualizar** y avisalo con un toque. Si tus vecinos reportan cambios, la app te va a preguntar si a vos también te pasó.
+3. Cuando algo cambie, por ejemplo que volvió la luz, tocá **Actualizar** y avisalo con un toque. Si tus vecinos reportan cambios, la app te va a preguntar si a vos también te pasó. Tu último estado queda fijo arriba del mapa, en **Tu estado**: luz, agua y señal con sus colores (verde = tenés, rojo = no tenés, ámbar = va y viene), tu barrio y hace cuánto lo reportaste. Si ese reporte ya está viejo, la barra se marca en ámbar para que lo actualices.
 
 Cada barrio se pinta como un semáforo:
 

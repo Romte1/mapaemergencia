@@ -16,6 +16,11 @@ Este mapa también se hizo con ideas de la comunidad. Varias propuestas llegaron
 
 Y gracias a los miles de vecinos que reportaron y compartieron el link.
 
+## v2.4 · 13/12/2026
+- Barra fija «Tu estado» arriba del mapa: muestra el último reporte de cada vecino (luz, agua y señal en verde, ámbar o rojo, con barrio y antigüedad) y un botón **Actualizar** que abre la actualización rápida. Si el reporte supera la hora (o las 6 h si está todo bien), la barra se marca en ámbar; si quedó solo en el teléfono o no se pudo enviar, lo aclara. Los mismos chips aparecen en la actualización rápida y al terminar de reportar.
+- Semáforo: los barrios cuyo último reporte tiene más de 3 h se pintan todavía más tenues (0,22 en vez de 0,36), y el ranking del Resumen muestra hace cuánto fue el último reporte de cada barrio. En períodos largos, un «sin luz» viejo pesa igual que uno recién reportado y quien sigue sin luz reporta más seguido que quien ya se recuperó: por eso un barrio puede verse más rojo de lo que está si nadie actualiza.
+- Actualización rápida renovada: Luz, Agua, Señal y «Señal inestable» son toggles que arrancan como tu último reporte (Inestable se deshabilita sin señal) y solo eligen, sin enviar nada; el árbol caído es un botón aparte, más abajo, que muestra ✓ verde y el nivel cuando ya hay un árbol cargado en el reporte (elegido en el formulario o ya guardado). Un único botón **Confirmar** manda «sigo igual» si ningún toggle cambió, o todos los cambios juntos en un solo reporte si alguno cambió. El formulario completo queda oculto tras el encabezado «Si querés cambiar todo tu reporte:» y el botón azul **Cambiar reporte completo**, y solo se muestra al tocarlo (si es tu primer reporte se ve directo).
+
 ## v2.3 · 13/12/2026
 Foco en la recuperación: en estas horas lo más útil es que cada vecino actualice cuando le vuelve la luz, para que el mapa se pinte de verde.
 - Resumen: "Buenas noticias" pasa arriba de todo, con una cifra nueva: de los vecinos que reportaron sin luz y después actualizaron, cuántos ya la recuperaron ("3 de cada 10").

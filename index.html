@@ -76,6 +76,19 @@ button{cursor:pointer}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);font-weight:600}
 .filters select{flex:none;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:6px 8px;font-size:14px;min-height:40px}
 #ops{display:none;overflow-x:auto;scrollbar-width:none}#ops.show{display:flex}#ops::-webkit-scrollbar{display:none}
+.mist{align-items:center;background:var(--bg2);border:1.5px solid var(--line);border-radius:12px;padding:6px 6px 6px 10px}
+.mist[hidden]{display:none}
+.mist.stale{border-color:var(--mid)}
+.mist-main{flex:1;min-width:0;background:none;border:0;text-align:left;display:flex;flex-direction:column;gap:4px;padding:2px 0;min-height:44px;color:inherit}
+.mist-t{font-weight:700;font-size:13.5px;display:flex;gap:2px 6px;align-items:baseline;flex-wrap:wrap}
+.mist-age{font-weight:400;font-size:12px;color:var(--mut)}
+.mist.stale .mist-age{color:light-dark(#7a5b00,#ffd34d);font-weight:650}
+.mist-chips{display:flex;flex-wrap:wrap;gap:4px}
+.mist-upd{flex:none;min-height:44px;border-radius:10px;border:0;background:var(--acc);color:#fff;font-weight:650;padding:0 12px;font-size:14px}
+.mchip{display:inline-flex;align-items:center;border:1.5px solid transparent;border-radius:999px;padding:2px 8px;font-size:12.5px;font-weight:650;white-space:nowrap}
+.mchip.ok{background:color-mix(in srgb,var(--ok) 16%,var(--bg));border-color:var(--ok);color:light-dark(#11663a,#7fd6a2)}
+.mchip.bad{background:color-mix(in srgb,var(--bad) 12%,var(--bg));border-color:var(--bad);color:light-dark(#a1121f,#ff9aa8)}
+.mchip.mid{background:color-mix(in srgb,var(--mid) 18%,var(--bg));border-color:var(--mid);color:light-dark(#7a5b00,#ffd34d)}
 </style>
 <header class="top" id="top">
   <div class="tl"><h1>Mapa de emergencia <span class="city">· Gran Asunción</span></h1>
@@ -107,6 +120,7 @@ button{cursor:pointer}
       </select>
     </div>
     <div class="frow" id="ops"></div>
+    <div class="frow mist" id="miEstado" hidden></div>
   </nav>
 </div>
 
@@ -222,7 +236,22 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
 .quick h3{margin:0 0 2px;font-size:16px}.quick p{margin:0 0 10px;font-size:13px;color:var(--mut)}
 .qg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .qg button{min-height:52px;border-radius:12px;border:0;font-weight:650;font-size:15px;color:#fff;line-height:1.15;padding:4px 8px}
-.qg .good{background:var(--ok)}.qg .badb{background:var(--bad)}.qg .same{background:var(--ink);color:var(--bg);grid-column:1/-1}
+#qConfirm{margin-top:8px}
+#qTree{margin-top:12px}
+.qtreebtn{width:100%;min-height:48px;border-radius:12px;border:2px solid var(--line);background:var(--bg);color:var(--ink);font-weight:650;font-size:15px;padding:6px 12px}
+.qtreebtn[aria-pressed=true]{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 14%,var(--bg))}
+.qtreebtn.loaded{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 14%,var(--bg))}
+.qtreebtn.loaded::before{content:"✓ ";color:var(--ok);font-weight:800}
+#fullFormTeaser .or{margin-top:0}
+.qtreebtn:disabled{opacity:.55}
+.stog{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:52px;border-radius:12px;border:2px solid var(--line);background:var(--bg);color:var(--ink);font-weight:650;font-size:16px;padding:8px 14px;margin-bottom:8px;text-align:left}
+.stog:disabled{opacity:.55;cursor:not-allowed}
+.stog .stx{text-align:left}.stog .stx small{display:block;font-weight:400;font-size:12.5px;color:var(--mut);line-height:1.3}
+.stog .track{width:52px;height:30px;border-radius:999px;background:var(--line);flex:none;position:relative;transition:background .2s}
+.stog .knob{position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0004;transition:left .2s}
+.stog[aria-checked=true]{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 14%,var(--bg))}
+.stog[aria-checked=true] .track{background:var(--ok)}
+.stog[aria-checked=true] .knob{left:25px}
 .qmsg{font-size:13.5px;margin-top:8px;min-height:18px}
 .or{font-size:13px;color:var(--mut);text-align:center;margin:4px 0 10px}
 .err{color:var(--bad);font-size:14px;min-height:20px;margin:10px 0 4px}
@@ -234,6 +263,8 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
 .wa{background:#1fa855;color:#fff;width:100%;text-decoration:none}
 .anon{margin:10px 4px 8px;font-size:12.5px;line-height:1.45;color:var(--mut);text-align:left}.anon summary{cursor:pointer;list-style:none;padding:4px 0}.anon summary::-webkit-details-marker{display:none}.anon summary u{text-underline-offset:2px}.done .anon p,.quick .anon p{margin:6px 0 0;font-size:12.5px;color:var(--mut)}.qmine{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
 .privacy{font-size:12.5px;color:var(--mut);margin:12px 0 0}.privacy a{color:var(--acc)}.privacy b{color:var(--ink)}
+.fullform-btn{width:100%;margin-bottom:14px;flex-wrap:wrap;justify-content:center;line-height:1.3;padding:10px 12px}
+.fullform-btn[hidden]{display:none}
 </style>
 <section class="sheet" id="sheetReport" aria-labelledby="hReport" role="dialog" aria-modal="true">
   <div class="grab"></div>
@@ -241,9 +272,21 @@ textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:1
   <div class="quick" id="quick" hidden>
     <h3>Actualización rápida</h3>
     <p id="quickTxt"></p>
-    <div class="qg" id="qg"></div>
+    <div class="mist-chips" id="qMineState" style="margin:2px 0 8px"></div>
+    <div id="qToggles">
+      <button type="button" class="stog" id="qTglLuz" role="switch" aria-checked="false" aria-label="Luz"><span class="stx">Luz<small id="qHintLuz"></small></span><span class="track" aria-hidden="true"><span class="knob"></span></span></button>
+      <button type="button" class="stog" id="qTglAgua" role="switch" aria-checked="false" aria-label="Agua"><span class="stx">Agua<small id="qHintAgua"></small></span><span class="track" aria-hidden="true"><span class="knob"></span></span></button>
+      <button type="button" class="stog" id="qTglSenal" role="switch" aria-checked="false" aria-label="Señal de celular"><span class="stx">Señal<small id="qHintSenal"></small></span><span class="track" aria-hidden="true"><span class="knob"></span></span></button>
+      <button type="button" class="stog" id="qTglInestable" role="switch" aria-checked="false" aria-label="Señal inestable, va y viene"><span class="stx">Señal inestable<small id="qHintInestable"></small></span><span class="track" aria-hidden="true"><span class="knob"></span></span></button>
+    </div>
+    <div id="qTree"></div>
+    <button type="button" class="btn primary send" id="qConfirm">Confirmar: sigo igual</button>
     <div class="qmsg" id="qmsg" role="status"></div>
     <div class="qmine" id="qMine"></div>
+  </div>
+  <div id="fullFormTeaser">
+    <p class="or">Si querés cambiar todo tu reporte:</p>
+    <button type="button" class="btn primary fullform-btn" id="openFullForm" aria-expanded="false" aria-controls="formWrap">Cambiar reporte completo</button>
   </div>
   <div id="formWrap">
     <p class="or" id="orTxt" hidden>o cambiá todo tu reporte:</p>

@@ -499,7 +499,7 @@ map.on("popupclose", (e) => { if (e.popup === popupB) { popupFeat = null; popupB
 
 // frescura (idea de @mkipp77-lab, PR #10): el color es más fuerte cuanto más reciente es el último reporte del barrio.
 // No cambia ningún porcentaje: solo la intensidad. Fuerte: última hora · medio: 1 a 3 h · tenue: más de 3 h.
-const FRESCO = [1, 0.62, 0.36];
+const FRESCO = [1, 0.55, 0.22];
 function frescura(a) {
   const last = view.mode === "senal" && view.op ? a?.ops[view.op]?.last : a?.last;
   if (!last) return 0;
@@ -625,7 +625,7 @@ function renderRanking() {
   const item = (id) => {
     const a = AGG[id], v = value(a), f = BY_ID[id];
     const b = (lbl, x) => `<div style="white-space:nowrap">${lbl} ${a.n ? pct(x / a.n) : "–"}<div class="bar"><i style="width:${a.n ? (x / a.n) * 100 : 0}%"></i></div></div>`;
-    return `<li><button data-id="${esc(id)}"><span class="sw" style="background:${colorFor(v)}"></span><span class="nm">${esc(nomB(f))}</span><span class="n">${a.n} rep.${ABB[id] ? ` · <span class="na" style="color:${ABB[id].graves ? COL.bad : "inherit"}">${ABB[id].cuadras} árbol${ABB[id].cuadras > 1 ? "es" : ""} conf.</span>` : ""}</span>
+    return `<li><button data-id="${esc(id)}"><span class="sw" style="background:${colorFor(v)}"></span><span class="nm">${esc(nomB(f))}</span><span class="n">${a.n} rep.${a.last ? ` · ${ago(a.last)}` : ""}${ABB[id] ? ` · <span class="na" style="color:${ABB[id].graves ? COL.bad : "inherit"}">${ABB[id].cuadras} árbol${ABB[id].cuadras > 1 ? "es" : ""} conf.</span>` : ""}</span>
       ${a.n ? `<span class="bars">${b("Sin luz", a.luz0)}${b("Sin agua", a.agua0)}${b("Mala señal", a.sen0 + 0.5 * a.sen1)}</span>` : ""}</button></li>`;
   };
   // sin búsqueda: los 5 más críticos; con búsqueda: todos los que coinciden (también los de pocos reportes)
@@ -966,7 +966,7 @@ function render(actualizarArboles = true) {
   AGG = aggregate(all);
   renderMap();
   if (arbOn && actualizarArboles) renderArboles();
-  renderList(false, all); renderLive();
+  renderList(false, all); renderLive(); renderMiEstado();
   clearTimeout(nudgeT); nudgeT = setTimeout(() => { try { nudgeCheck(); } catch (e) {} }, 4000);
 }
 let nudgeT = null;
@@ -1044,9 +1044,15 @@ $("#desdeSel").innerHTML = DESDE.map((d) => `<button data-d="${d.k}" aria-presse
 $("#desdeSel").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; form.desde = form.desde === b.dataset.d ? null : b.dataset.d; paintForm(); });
 $("#opsel").innerHTML = OPS.map((o) => `<button data-o="${esc(o)}" aria-pressed="false" style="--opc:${OPC[o] || "var(--acc)"}">${opDot(o)}${esc(o)}</button>`).join("");
 function resetForm() {
-  $("#formWrap").hidden = false; $("#doneWrap").hidden = true; $("#err").textContent = ""; $("#qmsg").textContent = "";
+  $("#doneWrap").hidden = true; $("#err").textContent = ""; $("#qmsg").textContent = "";
   const mine0 = ls.get("sb_mine", null), rej = ls.get("sb_rechazado", null);
   renderQuick(mine0);
+  // formulario completo oculto si ya reportaste (se abre con «Cambiar reporte completo»);
+  // visible directo si es tu primer reporte o hay un envío rechazado por revisar
+  const showFull = !mine0 || !!(rej && rej.row);
+  $("#formWrap").hidden = !showFull;
+  $("#fullFormTeaser").hidden = showFull;
+  $("#openFullForm").setAttribute("aria-expanded", String(showFull));
   const mine = rej && rej.row ? rej.row : mine0;
   form.desde = !mine || mine.luz ? null : mine.recorte ? "recorte" : mine.sin_luz_desde && CORTE && Math.abs(new Date(mine.sin_luz_desde) - CORTE) < 60000 ? "corte" : null;
   if (rej && rej.row) $("#nota").value = rej.row.nota || "";
@@ -1059,6 +1065,12 @@ function resetForm() {
   } else $("#prev").textContent = "";
   paintForm();
 }
+function expandFullForm() {
+  $("#formWrap").hidden = false;
+  $("#fullFormTeaser").hidden = true;
+  $("#openFullForm").setAttribute("aria-expanded", "true");
+}
+$("#openFullForm").addEventListener("click", expandFullForm);
 function paintForm() {
   $$(".yn").forEach((g) => g.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", form[g.dataset.q] != null && +b.dataset.v === +form[g.dataset.q])));
   $$("#opsel button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.o === form.operadora));
@@ -1083,6 +1095,7 @@ function paintForm() {
     $("#locBox").style.outline = "none";
   }
   $("#cnt").textContent = $("#nota").value.length;
+  paintTreeBtn();
 }
 $$(".yn").forEach((g) => g.addEventListener("click", (e) => {
   const b = e.target.closest("button"); if (!b) return;
@@ -1296,13 +1309,13 @@ function miReporteHtml() {
 // el texto se arma al tocar, así sale con el estado más reciente (también después de una actualización rápida)
 document.addEventListener("click", (e) => { const a = e.target.closest(".mine-wa"); if (a) a.href = "https://wa.me/?text=" + encodeURIComponent(textoMiReporte()); });
 function showDone(st) {
-  $("#formWrap").hidden = true; $("#quick").hidden = true; $("#doneWrap").hidden = false;
+  $("#formWrap").hidden = true; $("#quick").hidden = true; $("#fullFormTeaser").hidden = true; $("#doneWrap").hidden = false;
   $("#doneWrap h3").textContent = st === "offline" ? "Guardado en tu teléfono" : st === "wait" ? "Reporte pendiente" : "¡Gracias! Reporte enviado";
   $("#doneWrap p").textContent = st === "offline"
     ? "No hay conexión ahora. Se envía solo apenas vuelva la señal, mejor si dejás esta página abierta. Hasta entonces no aparece para los demás."
     : st === "wait" ? "Se envía solo en menos de un minuto (hay un límite de 1 reporte por minuto)."
     : "Si algo cambia, actualizá tu estado: así el mapa sigue al día.";
-  $("#doneMine").innerHTML = miReporteHtml();
+  $("#doneMine").innerHTML = `<div class="mist-chips" style="justify-content:center;margin-bottom:8px">${estadoChips(ls.get("sb_mine", null))}</div>` + miReporteHtml();
   updateDock();
 }
 
@@ -1354,34 +1367,76 @@ if (FOTO_ON) {
 } else { const fb = document.getElementById("fotoBox"); if (fb) fb.remove(); }
 
 /* ---------- actualización rápida: «ya volvió» ---------- */
+// Actualización rápida con toggles de estado: Luz, Agua, Señal y «Señal inestable» (solo con señal prendida)
+// arrancan igual que tu último reporte; tocarlos solo elige, no envía nada. El árbol va aparte, más abajo,
+// como botón propio. El único envío sale de Confirmar (#qConfirm): si ningún toggle difiere de tu último
+// reporte manda «sigo igual»; si alguno difiere, manda todos los cambios en un solo reporte.
+let qLuz = false, qAgua = false, qSenal = false, qInestable = false, qArbolLev = false;
+const qNivel = () => (qSenal ? (qInestable ? 1 : 2) : 0);
+function qKeys() {
+  const m = ls.get("sb_mine", null); if (!m) return [];
+  const out = [];
+  if (qLuz !== !!m.luz) out.push(qLuz ? "luz1" : "luz0");
+  if (qAgua !== !!m.agua) out.push(qAgua ? "agua1" : "agua0");
+  if (qNivel() !== lvl(m)) out.push("sen" + qNivel());
+  if (qArbolLev) out.push("arbol0");
+  return out;
+}
+// ✓ verde en el botón del árbol = ya hay un árbol cargado en el reporte (seleccionado en el formulario
+// completo o guardado en el último reporte), con su nivel. Al marcar «ya levantaron», el ✓ desaparece
+// y el botón pasa a decir eso (no es el ✓ de levantado, es el de «ya cargado»).
+function paintTreeBtn() {
+  const b = $("#qTreeBtn"); if (!b) return;
+  const m = ls.get("sb_mine", null);
+  const lv = form.arbol > 0 ? form.arbol : (m && m.arbol > 0 ? m.arbol : 0);
+  b.classList.toggle("loaded", lv > 0 && !qArbolLev);
+  if (b.dataset.k === "arbol0") {
+    b.setAttribute("aria-pressed", String(qArbolLev));
+    b.textContent = qArbolLev ? "Ya levantaron el árbol" : `Árbol caído: ${ARB[lv].toLowerCase()}`;
+  } else if (lv > 0) b.textContent = `Árbol caído: ${ARB[lv].toLowerCase()}`;
+}
+function paintQuick() {
+  const set = (id, v) => { const el = $(id); if (el) el.setAttribute("aria-checked", String(v)); };
+  set("#qTglLuz", qLuz); set("#qTglAgua", qAgua); set("#qTglSenal", qSenal);
+  const ti = $("#qTglInestable");
+  if (ti) { ti.disabled = !qSenal; ti.setAttribute("aria-checked", String(qSenal && qInestable)); }
+  $("#qHintLuz").textContent = qLuz ? "Tenés luz" : "No tenés luz";
+  $("#qHintAgua").textContent = qAgua ? "Tenés agua" : "No tenés agua";
+  $("#qHintSenal").textContent = !qSenal ? "Sin señal" : qInestable ? "Va y viene" : "Buena";
+  $("#qHintInestable").textContent = !qSenal ? "Activá Señal primero" : qInestable ? "Va y viene" : "Estable";
+  paintTreeBtn();
+  const qc = $("#qConfirm");
+  qc.disabled = false;
+  qc.textContent = qKeys().length ? "Confirmar: hubo cambios" : "Confirmar: sigo igual";
+}
 function renderQuick(mine) {
   const q = $("#quick");
   q.hidden = !mine; $("#orTxt").hidden = !mine;
   if (!mine) return;
   const f = mine.barrio_id && BY_ID[mine.barrio_id];
-  $("#quickTxt").textContent = "Último reporte " + ago(mine.created_at) + (f ? " · " + nomB(f) : "") + ". ¿Qué cambió?";
-  const L = lvl(mine);
-  const btns = [
-    mine.luz ? ["luz0", "Se cortó la luz", "badb"] : ["luz1", "Volvió la luz", "good"],
-    mine.agua ? ["agua0", "Se cortó el agua", "badb"] : ["agua1", "Volvió el agua", "good"],
-    L === 2 ? ["sen0", "Se cayó la señal", "badb"] : ["sen2", "Volvió la señal", "good"],
-    L === 0 ? ["sen1", "La señal va y viene", "badb"] : L === 1 ? ["sen0", "Ahora sin señal", "badb"] : ["sen1", "La señal va y viene", "badb"],
-    ...(!ARBOL_ON ? [] : mine.arbol > 0 ? [["arbol0", "Ya levantaron el árbol", "good"]] : [["arbolForm", "Hay un árbol caído en mi cuadra", "badb"]]),
-    ["same", "Sigo igual (confirmar)", "same"]
-  ];
-  $("#qg").innerHTML = btns.map(([k, t, c]) => `<button class="${c}" data-k="${k}">${t}</button>`).join("");
+  $("#quickTxt").textContent = "Último reporte " + ago(mine.created_at) + (f ? " · " + nomB(f) : "") + ". ¿Sigue todo igual o algo cambió?";
+  $("#qMineState").innerHTML = estadoChips(mine);
+  qLuz = !!mine.luz; qAgua = !!mine.agua;
+  qSenal = lvl(mine) > 0; qInestable = lvl(mine) === 1; qArbolLev = false;
+  $("#qTree").innerHTML = !ARBOL_ON ? "" : mine.arbol > 0
+    ? `<button type="button" class="qtreebtn" id="qTreeBtn" data-k="arbol0" aria-pressed="false">Ya levantaron el árbol</button>`
+    : `<button type="button" class="qtreebtn" id="qTreeBtn" data-k="arbolForm">Hay un árbol caído en mi cuadra</button>`;
+  paintQuick();
   $("#qMine").innerHTML = miReporteHtml();
 }
-function quickRow(k) {
+function quickRow(keys) {
   const mine = ls.get("sb_mine", null); if (!mine) return null;
   const row = { device_id: deviceId, lat: mine.lat, lng: mine.lng, barrio_id: mine.barrio_id, luz: mine.luz, agua: mine.agua,
     senal_nivel: lvl(mine), operadora: mine.operadora, nota: null, sin_luz_desde: mine.luz ? null : mine.sin_luz_desde || null, recorte: !mine.luz && !!mine.recorte, ...(ARBOL_ON ? { arbol: mine.arbol == null ? null : mine.arbol } : {}), ...(FOTO_ON && mine.arbol > 0 && mine.foto ? { foto: mine.foto } : {}), ...(UBIC_ON && mine.arbol > 0 && mine.arbol_lat ? { arbol_lat: mine.arbol_lat, arbol_lng: mine.arbol_lng } : {}) };
-  if (k === "luz1") { row.luz = true; row.sin_luz_desde = null; row.recorte = false; }
-  if (k === "luz0") { row.luz = false; row.sin_luz_desde = new Date().toISOString(); row.recorte = true; }
-  if (k === "arbol0" || k === "arbolNo") { row.arbol = 0; if (FOTO_ON) row.foto = null; if (UBIC_ON) { row.arbol_lat = null; row.arbol_lng = null; } }
-  if (k === "agua1") row.agua = true;
-  if (k === "agua0") row.agua = false;
-  if (k.startsWith("sen")) row.senal_nivel = +k.slice(3);
+  const apply = (k) => {
+    if (k === "luz1") { row.luz = true; row.sin_luz_desde = null; row.recorte = false; }
+    if (k === "luz0") { row.luz = false; row.sin_luz_desde = new Date().toISOString(); row.recorte = true; }
+    if (k === "arbol0" || k === "arbolNo") { row.arbol = 0; if (FOTO_ON) row.foto = null; if (UBIC_ON) { row.arbol_lat = null; row.arbol_lng = null; } }
+    if (k === "agua1") row.agua = true;
+    if (k === "agua0") row.agua = false;
+    if (k.startsWith("sen")) row.senal_nivel = +k.slice(3);
+  };
+  (Array.isArray(keys) ? keys : [keys]).forEach(apply);
   row.senal = row.senal_nivel > 0;
   return row;
 }
@@ -1394,18 +1449,37 @@ async function quickSend(k) {
   return st;
 }
 const stMsg = (st, k) => (st === "sent" ? "¡Listo! " + QLABEL[k] + "." : st === "wait" ? "Anotado. Se envía en menos de un minuto." : "Sin conexión: guardado, se envía cuando vuelva la señal.");
-function irAPreguntaArbol() {
-  form.arbol = null; paintForm();
+const multiMsg = (st, keys) => {
+  if (st !== "sent") return stMsg(st, "same");
+  const txt = keys.map((k, i) => { const s = QLABEL[k] || k; return i ? s.charAt(0).toLowerCase() + s.slice(1) : s; }).join(", ");
+  return "¡Listo! " + txt + ".";
+};
+function irAPreguntaArbol(keepSel) {
+  expandFullForm();
+  if (!keepSel) form.arbol = null;
+  paintForm();
   setTimeout(() => { const q = $("#qArbol"); if (q) { q.scrollIntoView({ block: "center", behavior: "smooth" }); q.classList.add("hl"); setTimeout(() => q.classList.remove("hl"), 1600); } }, 320);
 }
-$("#qg").addEventListener("click", async (e) => {
+$("#qTglLuz").addEventListener("click", () => { qLuz = !qLuz; paintQuick(); });
+$("#qTglAgua").addEventListener("click", () => { qAgua = !qAgua; paintQuick(); });
+$("#qTglSenal").addEventListener("click", () => { qSenal = !qSenal; paintQuick(); });
+$("#qTglInestable").addEventListener("click", () => { if (qSenal) { qInestable = !qInestable; paintQuick(); } });
+$("#qTree").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-k]"); if (!b) return;
-  const k = b.dataset.k;
-  if (k === "arbolForm") return irAPreguntaArbol();
-  $$("#qg button").forEach((x) => (x.disabled = true));
+  if (b.dataset.k === "arbolForm") return irAPreguntaArbol(form.arbol > 0);
+  qArbolLev = !qArbolLev; paintQuick();
+});
+$("#qConfirm").addEventListener("click", async () => {
+  const btn = $("#qConfirm");
+  btn.disabled = true;
+  $$("#qToggles button,#qTreeBtn").forEach((x) => (x.disabled = true));
   $("#qmsg").textContent = "Enviando…";
-  try { const st = await quickSend(k); $("#qmsg").textContent = stMsg(st, k); }
-  catch (er) { $("#qmsg").textContent = er.message || "No se pudo enviar."; renderQuick(ls.get("sb_mine", null)); }
+  try {
+    const keys = qKeys();
+    if (!keys.length) { const st = await quickSend("same"); $("#qmsg").textContent = stMsg(st, "same"); }
+    else { const st = await quickSend(keys); $("#qmsg").textContent = multiMsg(st, keys); }
+  } catch (er) { $("#qmsg").textContent = er.message || "No se pudo enviar."; renderQuick(ls.get("sb_mine", null)); }
+  finally { $$("#qToggles button").forEach((x) => (x.disabled = false)); const tb = $("#qTreeBtn"); if (tb) tb.disabled = false; paintQuick(); }
 });
 
 /* ---------- aviso: «¿cambió algo en tu zona?» ---------- */
@@ -1457,8 +1531,37 @@ $("#nudge").addEventListener("click", async (e) => {
   catch (er) { $("#nudgeMsg").textContent = er.message || "No se pudo enviar."; }
   finally { $$("#nudge button[data-k]").forEach((x) => (x.disabled = false)); }
 });
+/* ---------- mi estado: barra fija en el mapa con mi último reporte ---------- */
+function estadoChips(m) {
+  if (!m) return "";
+  const L = lvl(m);
+  const c = (txt, k) => `<span class="mchip ${k}">${txt}</span>`;
+  return c(m.luz ? "✓ Con luz" : "✕ Sin luz", m.luz ? "ok" : "bad")
+    + c(m.agua ? "✓ Con agua" : "✕ Sin agua", m.agua ? "ok" : "bad")
+    + c(L === 2 ? "✓ Señal buena" : L === 1 ? "◐ Señal va y viene" : "✕ Sin señal", L === 2 ? "ok" : L === 1 ? "mid" : "bad")
+    + (ARBOL_ON && m.arbol > 0 ? c("Árbol: " + esc(ARB[m.arbol].toLowerCase()), m.arbol >= 3 ? "bad" : "mid") : "");
+}
+function renderMiEstado() {
+  const el = $("#miEstado"); if (!el) return;
+  const m = ls.get("sb_mine", null);
+  el.hidden = !m;
+  el.classList.remove("stale");
+  if (!m) return;
+  const f = m.barrio_id && BY_ID[m.barrio_id];
+  const pen = ls.get("sb_pending", null), rej = ls.get("sb_rechazado", null);
+  const stale = !pen && !(rej && rej.row) && hoursSince(m.created_at) >= esperaAviso(m);
+  el.classList.toggle("stale", stale);
+  const pendTxt = pen ? " · guardado en tu teléfono, se envía solo" : rej && rej.row ? " · no se pudo enviar, tocá para revisar" : stale ? " · actualizá si cambió" : "";
+  el.innerHTML = `<button type="button" class="mist-main" id="miEstadoMain" aria-label="Tu último reporte hecho ${ago(m.created_at)}. Tocá para actualizar">
+      <span class="mist-t">Tu estado <span class="mist-age">${ago(m.created_at)}${f ? " · " + esc(nomB(f)) : ""}${pendTxt}</span></span>
+      <span class="mist-chips">${estadoChips(m)}</span></button>
+    <button type="button" class="mist-upd" id="miEstadoUpd">Actualizar</button>`;
+}
+document.addEventListener("click", (e) => {
+  if (e.target.closest("#miEstadoMain,#miEstadoUpd")) { resetForm(); openSheet("#sheetReport"); }
+});
 function updateDock() {
-  renderEnvio();
+  renderEnvio(); renderMiEstado();
   const mine = ls.get("sb_mine", null);
   $("#openReport").lastChild.textContent = mine ? "Actualizar" : "Reportar";
 }
@@ -1925,7 +2028,7 @@ setInterval(() => { if (document.visibilityState === "visible") loadStats(); }, 
 setInterval(() => { if (!DEMO && POLL && document.visibilityState === "visible") loadPuntos(); }, 5 * 60000);
 renderClock(); setInterval(renderClock, 60000); updateDock();
 // respaldo por si el canal en vivo se corta: recarga cada 2 minutos
-setInterval(renderLive, 60000);
+setInterval(() => { renderLive(); try { renderMiEstado(); } catch (e) {} }, 60000);
 setInterval(() => { try { nudgeCheck(); } catch (e) {} }, 5 * 60000);
 document.addEventListener("visibilitychange", () => {
   if (!DEMO && document.visibilityState === "visible" && Date.now() - lastFull > 10 * 60000) { lastFull = Date.now(); load(); loadPuntos(); loadStats(); }
