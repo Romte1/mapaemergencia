@@ -31,6 +31,14 @@ Todo lo necesario para entender, mejorar o replicar el mapa en otra ciudad. Para
 
 Abrí `index.html` con doble clic. Con `SUPABASE_URL` vacío arranca en **modo prueba**: los reportes quedan solo en ese navegador. "Datos de ejemplo" carga datos inventados y "Ver aviso" muestra el aviso de cambios.
 
+### Probar los enlaces de Compartir
+
+1. Elegí **Señal → Tigo**, cambiá el período a **6 h** y tocá **Villa Morra**.
+2. Usá **Compartir** en la cabecera y abrí el enlace en otra pestaña o en otro dispositivo. El mapa debe enfocar el barrio, abrir su recuadro y seleccionar Señal, Tigo y 6 h. Se leen los datos vigentes para ese período, no una captura de lo que vio quien compartió.
+3. Cerrá el recuadro y compartí de nuevo: el enlace conserva los filtros sin enfocar un barrio. Desde la vista inicial, el botón sigue compartiendo el enlace simple del sitio.
+
+El fragmento `#mapa?...` contiene únicamente el identificador público del barrio y los filtros no predeterminados. No incluye coordenadas, identificadores de dispositivo ni datos de reportes. Los valores desconocidos se ignoran y se usan los filtros predeterminados donde corresponda. No cambia el enlace de **Pedir a vecinos que reporten o actualicen**.
+
 ## Instalar desde cero (~30 min)
 
 1. **Supabase:** creá un proyecto en São Paulo. En **SQL Editor**, pegá todo `sql/instalar.sql` y tocá **Run**. Usa pg_cron y PostGIS, que Supabase trae incluidos.

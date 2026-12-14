@@ -937,9 +937,33 @@ $("#colF").addEventListener("click", (e) => {
   const b = e.target.closest("[data-c]"); if (!b) return;
   view.col = b.dataset.c; $$("#colF [data-c]").forEach((x) => x.setAttribute("aria-pressed", x === b)); renderList();
 });
-// compartir: menú nativo del celular; si no hay, WhatsApp
+// Compartir sólo filtros y el barrio que se abrió, nunca las coordenadas del mapa.
+const VISTA_HASH = "#mapa?";
+function enlaceVista(f) {
+  const url = new URL(shareUrl || location.href, location.href);
+  url.search = "";
+  url.hash = "";
+  const p = new URLSearchParams();
+  if (f) p.set("barrio", f.properties.id);
+  if (view.mode !== "general") p.set("servicio", view.mode);
+  if (view.mode === "senal" && view.op) p.set("operadora", view.op);
+  if (view.hours !== 2) p.set("horas", String(view.hours));
+  if (p.toString()) url.hash = VISTA_HASH + p;
+  return url.href;
+}
+function leerVistaCompartida() {
+  if (!location.hash.startsWith(VISTA_HASH)) return null;
+  const p = new URLSearchParams(location.hash.slice(VISTA_HASH.length));
+  const servicio = p.get("servicio"), op = p.get("operadora"), h = p.get("horas");
+  const mode = $$("[data-mode]").some((b) => b.dataset.mode === servicio) ? servicio : "general";
+  const hours = [...$("#win").options].some((o) => o.value === h) ? Number(h) : 2;
+  const id = p.get("barrio");
+  const barrio = Object.hasOwn(BY_ID, id) ? BY_ID[id] : null;
+  return { mode, op: mode === "senal" && OPS.includes(op) ? op : "", hours, barrio };
+}
+// Menú nativo del celular; si no hay, WhatsApp.
 $("#shareTop").addEventListener("click", async () => {
-  const url = shareUrl || location.href, text = C.TEXTO_COMPARTIR || "";
+  const url = enlaceVista(popupFeat), text = C.TEXTO_COMPARTIR || "";
   if (navigator.share) { try { await navigator.share({ title: document.title, text, url }); return; } catch (e) { if (e && e.name === "AbortError") return; } }
   window.open("https://wa.me/?text=" + encodeURIComponent(text + " " + url), "_blank", "noopener");
 });
@@ -972,13 +996,21 @@ function render(actualizarArboles = true) {
 let nudgeT = null;
 
 /* ---------- filtros ---------- */
+function reflejarFiltros() {
+  $$("[data-mode]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.mode === view.mode));
+  $("#ops").classList.toggle("show", view.mode === "senal");
+  $$("[data-op]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.op === view.op));
+}
+function aplicarVistaCompartida({ mode, op, hours }) {
+  Object.assign(view, { mode, op, hours });
+  $("#win").value = String(hours);
+  reflejarFiltros();
+}
 $("#ops").innerHTML = ['<button class="chip sm" data-op="" aria-pressed="true">Todas</button>', ...OPS.map((o) => `<button class="chip sm" data-op="${esc(o)}" aria-pressed="false">${opDot(o)}${esc(o)}</button>`)].join("");
 $$("[data-mode]").forEach((b) => b.addEventListener("click", () => {
   view.mode = b.dataset.mode;
-  $$("[data-mode]").forEach((x) => x.setAttribute("aria-pressed", x === b));
-  $("#ops").classList.toggle("show", view.mode === "senal");
   if (view.mode !== "senal") view.op = "";
-  $$("[data-op]").forEach((x) => x.setAttribute("aria-pressed", x.dataset.op === view.op));
+  reflejarFiltros();
   render(false);
 }));
 $("#ops").addEventListener("click", (e) => {
@@ -1893,9 +1925,29 @@ function etiquetas() {
 const zoomCls = () => { $("#map").classList.toggle("showlabels", map.getZoom() >= 14); etiquetas(); };
 map.on("zoomend", zoomCls);
 map.on("moveend", () => { if (map.getZoom() >= 14) etiquetas(); });
-map.fitBounds(layer.getBounds(), { paddingTopLeft: [8, layout() + 8], paddingBottomRight: [8, 80] });
+function ubicarVistaCompartida(barrio) {
+  const l = barrio && layer.getLayers().find((x) => x.feature === barrio);
+  map.fitBounds(l ? l.getBounds() : layer.getBounds(), { paddingTopLeft: [8, layout() + 8], paddingBottomRight: [8, 80], maxZoom: l ? 15 : undefined, animate: false });
+  return l;
+}
+const vistaInicial = leerVistaCompartida();
+if (vistaInicial) aplicarVistaCompartida(vistaInicial);
+const barrioInicial = ubicarVistaCompartida(vistaInicial?.barrio);
 zoomCls();
 render();
+if (barrioInicial) openPopup(barrioInicial.feature);
+// Un enlace en una pestaña que ya tenía abierto el mapa también restaura la vista.
+addEventListener("hashchange", () => {
+  const estado = leerVistaCompartida();
+  if (!estado) return;
+  aplicarVistaCompartida(estado);
+  closeSheets();
+  map.closePopup();
+  const l = ubicarVistaCompartida(estado.barrio);
+  if (!DEMO && view.hours > loadedH) load();
+  render();
+  if (l) openPopup(l.feature);
+});
 load().then(() => { if (!POLL) store.subscribe(); retryPending(); });
 setTimeout(() => { if (!DEMO && !lastLoad) { slowLoad = true; renderLive(); } }, 12000);
 // consulta de reportes nuevos: intervalo con variación al azar (para no pegarle todos juntos a la base)
