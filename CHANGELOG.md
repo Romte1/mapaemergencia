@@ -10,11 +10,16 @@ Este mapa también se hizo con ideas de la comunidad. Varias propuestas llegaron
 - [@oscarnortiz](https://github.com/oscarnortiz): las ideas de marcar árboles caídos con su ubicación exacta y de prender y apagar capas del mapa, y de que los vecinos confirmen si un árbol "sigue ahí" o "ya lo levantaron". Las tres hoy están en el mapa (#4, #5, #6).
 - [@juanpa27](https://github.com/juanpa27): la idea de sumar ciudades vecinas, empezando por Lambaré, y de ver los datos por ciudad, que llegó con el Gran Asunción (#3).
 - [@gomezag](https://github.com/gomezag): la idea de ver los reportes hora por hora, que hoy está en el panel técnico y en el gráfico por hora de "Buenas noticias" (#7).
-- [@mkipp77-lab](https://github.com/mkipp77-lab): las ideas de recuperar un reporte que no se pudo enviar y de avisar con claridad en qué estado quedó cada envío (#8), y de destacar en el semáforo la información más reciente (#10). Las dos hoy están en el mapa. Además, la corrección del color por frescura al filtrar por operadora, incorporada tal cual (#11).
+- [@mkipp77-lab](https://github.com/mkipp77-lab): las ideas de recuperar un reporte que no se pudo enviar y de avisar con claridad en qué estado quedó cada envío (#8), y de destacar en el semáforo la información más reciente (#10). Las dos hoy están en el mapa. Además, la corrección del color por frescura al filtrar por operadora, incorporada tal cual (#11). Y dos aportes más incorporados tal cual: el cartel del barrio con los reportes de la operadora elegida (#19) y el enlace para compartir un barrio con sus filtros (#20).
 - [@mugiwarafx](https://github.com/mugiwarafx): encontró y arregló que los votos "Sigue ahí" / "Ya lo levantaron" no se guardaban en la base (#14), y tres optimizaciones incorporadas tal cual: árboles dibujados solo cerca de la zona visible (#15), resumen y buscador de barrios más ágiles (#16) y la capa Puntos dibujada en mosaicos (#17).
 - [@marioungui](https://github.com/marioungui): cargar las calles solo al terminar de mover el mapa y el celeste de Personal, tomados de su propuesta de ahorro de datos y mejoras para celulares (#13).
 
 Y gracias a los miles de vecinos que reportaron y compartieron el link.
+
+## v2.4.5 · 14/12/2026
+- Cartel del barrio más simple: el estado arriba en una etiqueta de color, tres cifras grandes en positivo (% con luz, con agua y con señal buena) y dos líneas cortas (cambios de luz y árboles). El resto (cantidades exactas, operadoras, sin luz desde el corte) queda en "Más detalle". En modo oscuro, el cartel también es oscuro.
+- Compartir un barrio: con un barrio abierto, "Compartir" manda un enlace que abre el mapa en ese barrio con los mismos filtros (@mkipp77-lab, #20). Solo lleva el código del barrio y los filtros.
+- Con el filtro por operadora, el cartel muestra los reportes de esa operadora (@mkipp77-lab, #19).
 
 ## v2.4.4 · 14/12/2026
 - Árboles: "Sigue ahí" deja elegir cómo está ahora ("Igual que antes", "Ahora: ocupa un carril", etc.). El estado de cada árbol es el del reporte más reciente, no el más grave que alguien marcó: un árbol que pasó de cortar la calle a ocupar un carril ahora se ve así.

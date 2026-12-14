@@ -505,28 +505,39 @@ function renderPuntos(all) {
   else ptsLayer.addTo(map);
 }
 
+// cartel del barrio (v2.4.5): estado + tres cifras grandes en positivo; el detalle queda plegado
 function popupHtml(f) {
   const a = AGG[f.properties.id];
-  const rows = [];
-  if (a.n) {
-    rows.push(["Sin luz", a.luz0, a.n], ["Sin agua", a.agua0, a.n], ["Sin señal", a.sen0, a.n], ["Señal va y viene", a.sen1, a.n]);
-  }
-  const opRows = OPS.filter((o) => a.ops[o]).map((o) => { const l = a.ops[o].l; return `<tr><td>${opDot(o)}${esc(o)}</td><td>${l[2]} buena · ${l[1]} va y viene · ${l[0]} sin</td></tr>`; }).join("");
+  const op = view.mode === "senal" && view.op;            // filtro por operadora (@mkipp77-lab, #19)
+  const detalle = op ? a.ops[op] : a;
+  const n = detalle?.n ?? 0;
+  const v = value(a);
+  const EST = { general: ["Crítico", "Complicado", "Mayormente bien"], luz: ["Mayoría sin luz", "Mitad sin luz", "Mayoría con luz"], agua: ["Mayoría sin agua", "Mitad sin agua", "Mayoría con agua"], senal: ["Mala señal", "Señal irregular", "Buena señal"] }[view.mode] || ["Crítico", "Complicado", "Bien"];
+  const est = v == null ? null : v >= 0.6 ? [EST[0], COL.bad] : v >= 0.3 ? [EST[1], COL.mid] : [EST[2], COL.ok];
+  // cifra en positivo: % con el servicio (mismo corte que el semáforo: 70% o más verde, 40% a 69% amarillo)
+  const cifra = (t, ok, tot, sub) => {
+    const p = tot ? ok / tot : null, c = p == null ? COL.nd : p >= 0.7 ? COL.ok : p > 0.4 ? COL.mid : COL.bad;
+    return `<div class="pt"><span>${t}</span><b style="color:${c}">${p == null ? "–" : pct(p)}</b><small>${sub}</small></div>`;
+  };
+  const sl = op ? a.ops[op]?.l || [0, 0, 0] : [a.sen0, a.sen1, a.n - a.sen0 - a.sen1];
+  const sn = op ? n : a.n;
+  const cifras = a.n ? `<div class="pts">${cifra("Luz", a.n - a.luz0, a.n, "con luz")}${cifra("Agua", a.n - a.agua0, a.n, "con agua")}${cifra(op ? esc(op) : "Señal", sl[2], sn, sl[1] ? `buena · ${sl[1]} va y viene` : "buena")}</div>` : "";
+  // líneas cortas: cambios de luz y árboles
   const cut = Date.now() - view.hours * 3600e3;
   const cb = CAMBIOS.filter((c) => c.barrio_id === f.properties.id && c.servicio === "luz" && new Date(c.created_at).getTime() >= cut);
   const v1 = cb.filter((c) => c.cambio === "volvio").length, v0 = cb.length - v1;
   const ab = ARBOL_ON ? arbolPorBarrio()[f.properties.id] : null;
-  const arow = ab ? `<tr><td>Árboles confirmados</td><td>${ab.cuadras} punto${ab.cuadras > 1 ? "s" : ""}${ab.graves ? ` · <span style="color:#d7263d">${ab.graves} urgente${ab.graves > 1 ? "s" : ""}</span>` : ""}</td></tr>` : "";
-  const crow = arow + (v1 || v0 ? `<tr><td>Cambios de luz (${perShort()})</td><td><span style="color:#1f9d55">▲ ${v1} volvió</span> · <span style="color:#d7263d">▼ ${v0} se cortó</span></td></tr>` : "");
-  const hrow = crow + (a.desdeCorte ? `<tr><td>Sin luz desde el corte</td><td>${a.desdeCorte} vecinos</td></tr>` : "") +
-    (a.rec ? `<tr><td>Volvió y se cortó otra vez</td><td>${a.rec} vecino${a.rec > 1 ? "s" : ""}</td></tr>` : "");
-  const op = view.mode === "senal" && view.op;
-  const detalle = op ? a.ops[op] : a;
-  const n = detalle?.n ?? 0;
-  return `<div class="pp"><h3>${esc(nomB(f))}</h3>
-    <div class="m">${op ? esc(op) + ": " : ""}${n ? n + " reporte" + (n > 1 ? "s" : "") + " · último " + ago(detalle.last) : "Sin reportes en " + perTxt()}${n && n < MIN ? " · pocos datos todavía" : ""}${value(a) != null && frescura(a) === 2 ? " · color tenue: sin reportes en este filtro hace más de 3 h" : ""}</div>
-    ${a.n ? `<table>${rows.map(([t, x, n]) => `<tr><td>${t}</td><td>${pct(x / n)} (${x}/${n})</td></tr>`).join("")}${hrow}${opRows}</table>` : ""}
-  </div>`;
+  const lineas = (v1 || v0 ? `<div class="ln"><span style="color:#1f9d55">▲ ${v1} volvió la luz</span> · <span style="color:#d7263d">▼ ${v0} se cortó</span> <span class="mu">(${perShort()})</span></div>` : "") +
+    (ab ? `<div class="ln">Árboles caídos: ${ab.cuadras} confirmado${ab.cuadras > 1 ? "s" : ""}${ab.graves ? ` · <span style="color:#d7263d">${ab.graves} urgente${ab.graves > 1 ? "s" : ""}</span>` : ""}</div>` : "");
+  // detalle plegado: cantidades exactas, operadoras y desde cuándo
+  const fila = (t, x) => `<tr><td>${t}</td><td>${x}</td></tr>`;
+  const opRows = OPS.filter((o) => a.ops[o]).map((o) => { const l = a.ops[o].l; return fila(`${opDot(o)}${esc(o)}`, `${l[2]} buena · ${l[1]} va y viene · ${l[0]} sin`); }).join("");
+  const mas = a.n ? `<details class="mas"><summary>Más detalle</summary><table>
+    ${fila("Sin luz", `${a.luz0} de ${a.n}`)}${fila("Sin agua", `${a.agua0} de ${a.n}`)}${fila("Sin señal", `${a.sen0} de ${a.n}`)}${fila("Señal va y viene", `${a.sen1} de ${a.n}`)}
+    ${a.desdeCorte ? fila("Sin luz desde el corte", `${a.desdeCorte} vecino${a.desdeCorte > 1 ? "s" : ""}`) : ""}${a.rec ? fila("Volvió y se cortó otra vez", `${a.rec} vecino${a.rec > 1 ? "s" : ""}`) : ""}${opRows}</table>${view.mode === "general" ? `<div class="mu" style="font-size:12px;margin-top:4px">Estado general: combina luz (50%), agua (35%) y señal (15%).</div>` : ""}</details>` : "";
+  const meta = `${op ? esc(op) + ": " : ""}${n ? n + " reporte" + (n > 1 ? "s" : "") + " · último " + ago(detalle.last) : "Sin reportes en " + perTxt()}${n && n < MIN ? " · pocos datos" : ""}${v != null && frescura(a) === 2 ? " · dato de hace más de 3 h" : ""}`;
+  return `<div class="pp"><div class="ph"><h3>${esc(nomB(f))}</h3>${est ? `<span class="est" style="background:${est[1]}${est[1] === COL.mid ? ";color:#1b1f24" : ""}">${est[0]}</span>` : ""}</div>
+    <div class="m">${meta}</div>${cifras}${lineas}${mas}</div>`;
 }
 // el recuadro del barrio queda abierto cuando llegan reportes nuevos: se actualiza su contenido
 // (idea y solución de @curcov, PR #1)
