@@ -520,8 +520,11 @@ function popupHtml(f) {
   const crow = arow + (v1 || v0 ? `<tr><td>Cambios de luz (${perShort()})</td><td><span style="color:#1f9d55">▲ ${v1} volvió</span> · <span style="color:#d7263d">▼ ${v0} se cortó</span></td></tr>` : "");
   const hrow = crow + (a.desdeCorte ? `<tr><td>Sin luz desde el corte</td><td>${a.desdeCorte} vecinos</td></tr>` : "") +
     (a.rec ? `<tr><td>Volvió y se cortó otra vez</td><td>${a.rec} vecino${a.rec > 1 ? "s" : ""}</td></tr>` : "");
+  const op = view.mode === "senal" && view.op;
+  const detalle = op ? a.ops[op] : a;
+  const n = detalle?.n ?? 0;
   return `<div class="pp"><h3>${esc(nomB(f))}</h3>
-    <div class="m">${a.n ? a.n + " reporte" + (a.n > 1 ? "s" : "") + " · último " + ago(a.last) : "Sin reportes en " + perTxt()}${a.n && a.n < MIN ? " · pocos datos todavía" : ""}${value(a) != null && frescura(a) === 2 ? " · color tenue: sin reportes en este filtro hace más de 3 h" : ""}</div>
+    <div class="m">${op ? esc(op) + ": " : ""}${n ? n + " reporte" + (n > 1 ? "s" : "") + " · último " + ago(detalle.last) : "Sin reportes en " + perTxt()}${n && n < MIN ? " · pocos datos todavía" : ""}${value(a) != null && frescura(a) === 2 ? " · color tenue: sin reportes en este filtro hace más de 3 h" : ""}</div>
     ${a.n ? `<table>${rows.map(([t, x, n]) => `<tr><td>${t}</td><td>${pct(x / n)} (${x}/${n})</td></tr>`).join("")}${hrow}${opRows}</table>` : ""}
   </div>`;
 }
