@@ -1725,3 +1725,550 @@ revoke all on function public.informe_calcular() from public, anon, authenticate
 commit;
 
 select public.informe_refrescar();
+
+
+-- ================= Actualización 17 · Árboles aparte del reporte de la casa =================
+-- PARCHE 17 · Árboles aparte del reporte de la casa (v2.4)
+-- Supabase → SQL Editor → pegar todo → Run. Se puede correr más de una vez. Requiere el parche 16.
+--   · Tabla "arboles": cada celular puede marcar todos los árboles que quiera (para cuadrillas y vecinos que recorren).
+--     Se puede marcar un árbol como "ya despejado" aunque nadie lo haya reportado.
+--   · "Ya lo despejamos" con foto del después: alcanza una sola persona para darlo por levantado.
+--   · Recupera los árboles que se perdieron cuando un vecino reportó un segundo árbol (ver abajo).
+--   · El mapa lee los árboles de las últimas 48 h de una copia que la base arma cada 2 minutos (no carga la base).
+-- Antiabuso: hasta 6 árboles por minuto y 120 por hora por celular; un mismo lugar (~100 m) una vez cada 6 h.
+
+begin;
+
+create table if not exists public.arboles (
+  id         bigint generated always as identity primary key,
+  created_at timestamptz not null default now(),
+  device_id  text not null check (char_length(device_id) between 8 and 64),
+  lat        double precision not null check (lat between -25.60 and -25.05),
+  lng        double precision not null check (lng between -57.85 and -57.35),
+  nivel      smallint check (nivel between 1 and 4),
+  levantado  boolean not null default false,
+  foto       text check (foto is null or foto ~ '^[0-9a-z/_.-]{10,120}$'),
+  barrio_id  text,
+  zona       text generated always as (round(lat::numeric, 3)::text || ',' || round(lng::numeric, 3)::text) stored,
+  check (levantado or nivel is not null)
+);
+create index if not exists arboles_created_idx on public.arboles (created_at);
+create index if not exists arboles_zona_idx on public.arboles (zona, created_at);
+create index if not exists arboles_device_idx on public.arboles (device_id, created_at);
+
+alter table public.arboles enable row level security;
+drop policy if exists "arboles: leer" on public.arboles;
+drop policy if exists "arboles: insertar" on public.arboles;
+create policy "arboles: leer" on public.arboles for select to anon, authenticated using (true);
+create policy "arboles: insertar" on public.arboles for insert to anon, authenticated with check (true);
+revoke all on public.arboles from anon, authenticated;
+grant select (id, created_at, device_id, lat, lng, nivel, levantado, foto, barrio_id) on public.arboles to anon, authenticated;
+grant insert (device_id, lat, lng, nivel, levantado, foto) on public.arboles to anon, authenticated;
+
+create or replace function public.arboles_antes_de_insertar() returns trigger
+language plpgsql security definer set search_path = public, extensions as $$
+begin
+  new.created_at := now();
+  new.lat := round(new.lat::numeric, 5); new.lng := round(new.lng::numeric, 5);
+  if (select count(*) from public.arboles where device_id = new.device_id and created_at > now() - interval '1 minute') >= 6 then
+    raise exception 'Esperá un minuto antes de seguir marcando' using errcode = 'P0001';
+  end if;
+  if (select count(*) from public.arboles where device_id = new.device_id and created_at > now() - interval '1 hour') >= 120 then
+    raise exception 'Llegaste al máximo de árboles por hora' using errcode = 'P0001';
+  end if;
+  if exists (select 1 from public.arboles where device_id = new.device_id and levantado = new.levantado
+             and zona = round(new.lat::numeric, 3)::text || ',' || round(new.lng::numeric, 3)::text
+             and created_at > now() - interval '6 hours') then
+    raise exception 'Ya marcaste un árbol en este lugar hace poco' using errcode = 'P0001';
+  end if;
+  select id into new.barrio_id from public.barrios_geo
+    where ST_Intersects(geom, ST_SetSRID(ST_MakePoint(new.lng, new.lat), 4326)) limit 1;
+  return new;
+end $$;
+drop trigger if exists arboles_antes_de_insertar on public.arboles;
+create trigger arboles_antes_de_insertar before insert on public.arboles
+  for each row execute function public.arboles_antes_de_insertar();
+
+-- foto del "después" en las confirmaciones
+alter table public.arboles_votos add column if not exists foto text check (foto is null or foto ~ '^[0-9a-z/_.-]{10,120}$');
+grant select (foto) on public.arboles_votos to anon, authenticated;
+grant insert (foto) on public.arboles_votos to anon, authenticated;
+-- se puede decir "sigue ahí" y después "ya lo despejamos" sobre el mismo árbol (antes: una sola marca cada 6 h)
+create or replace function public.arboles_votos_antes_de_insertar() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  new.created_at := now();
+  if exists (select 1 from public.arboles_votos
+             where device_id = new.device_id and zona = new.zona and sigue = new.sigue and created_at > now() - interval '6 hours') then
+    raise exception 'Ya marcaste este árbol hace poco' using errcode = 'P0001';
+  end if;
+  if (select count(*) from public.arboles_votos
+      where device_id = new.device_id and created_at > now() - interval '1 minute') >= 10 then
+    raise exception 'Esperá un minuto antes de seguir marcando' using errcode = 'P0001';
+  end if;
+  return new;
+end $$;
+
+
+-- RECUPERACIÓN: árboles que se "perdieron" cuando un vecino reportó otro árbol en un lugar distinto.
+-- Antes, cada celular tenía un solo árbol: al reportar el segundo, el primero desaparecía del mapa.
+-- Se recupera el primero si el vecino nunca dijo que lo levantaron (no hubo un reporte con "no hay" en el medio).
+-- Conserva la fecha, la gravedad y la foto originales. Correrlo de nuevo no duplica nada.
+alter table public.arboles disable trigger arboles_antes_de_insertar;
+insert into public.arboles (created_at, device_id, lat, lng, nivel, levantado, foto, barrio_id)
+select s.created_at, s.device_id, round(s.la::numeric, 5), round(s.ln::numeric, 5), s.arbol, false, s.foto, s.barrio_id
+from (
+  select z.*, lead(z.zona) over w as zona_sig, lead(z.arbol) over w as arbol_sig
+  from (
+    select device_id, created_at, arbol, foto, barrio_id,
+           coalesce(arbol_lat, lat) as la, coalesce(arbol_lng, lng) as ln,
+           round(coalesce(arbol_lat, lat)::numeric, 3)::text || ',' || round(coalesce(arbol_lng, lng)::numeric, 3)::text as zona
+    from public.reportes where arbol is not null and lat is not null
+  ) z
+  window w as (partition by z.device_id order by z.created_at)
+) s
+where s.arbol > 0 and s.arbol_sig > 0 and s.zona_sig <> s.zona
+  and s.la between -25.60 and -25.05 and s.ln between -57.85 and -57.35
+  and not exists (select 1 from public.arboles a where a.device_id = s.device_id and a.zona = s.zona and a.created_at = s.created_at);
+alter table public.arboles enable trigger arboles_antes_de_insertar;
+
+-- copia de los árboles de las últimas 48 h para el mapa (cada 2 minutos)
+create table if not exists public.arboles_cache (
+  id          int primary key check (id = 1),
+  datos       jsonb not null,
+  actualizado timestamptz not null
+);
+alter table public.arboles_cache enable row level security;
+revoke all on public.arboles_cache from anon, authenticated;
+
+create or replace function public.arboles_calcular() returns jsonb
+language sql stable security definer set search_path = public as $$
+select jsonb_build_object(
+  -- último reporte de cada vecino en 48 h, si marca un árbol: [device_id, lat, lng, arbol_lat, arbol_lng, nivel, foto, epoch, barrio_id]
+  'r', coalesce((select jsonb_agg(jsonb_build_array(device_id, lat, lng, arbol_lat, arbol_lng, arbol, foto, extract(epoch from created_at)::bigint, barrio_id))
+         from (select distinct on (device_id) device_id, lat, lng, arbol_lat, arbol_lng, arbol, foto, created_at, barrio_id
+               from public.reportes where created_at > now() - interval '48 hours'
+               order by device_id, created_at desc) u where arbol > 0), '[]'::jsonb),
+  -- árboles marcados aparte en 48 h: [id, device_id, lat, lng, nivel, levantado, foto, epoch, barrio_id]
+  'm', coalesce((select jsonb_agg(jsonb_build_array(id, device_id, lat, lng, nivel, levantado, foto, extract(epoch from created_at)::bigint, barrio_id) order by id)
+         from public.arboles where created_at > now() - interval '48 hours'), '[]'::jsonb),
+  't', extract(epoch from now())::bigint);
+$$;
+revoke all on function public.arboles_calcular() from public, anon, authenticated;
+
+create or replace function public.arboles_refrescar() returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if pg_try_advisory_xact_lock(7342017) then
+    insert into public.arboles_cache (id, datos, actualizado) values (1, public.arboles_calcular(), now())
+      on conflict (id) do update set datos = excluded.datos, actualizado = excluded.actualizado;
+  end if;
+end $$;
+revoke all on function public.arboles_refrescar() from public, anon, authenticated;
+
+-- lo que pide el mapa: solo lee la copia
+create or replace function public.arboles_mapa() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce((select datos from public.arboles_cache where id = 1), '{"r":[],"m":[]}'::jsonb);
+$$;
+revoke all on function public.arboles_mapa() from public;
+grant execute on function public.arboles_mapa() to anon, authenticated;
+
+-- informe en vivo y contadores con las mismas reglas
+create or replace function public.informe_calcular() returns jsonb
+language sql stable security definer set search_path = public as $$
+with t as (
+  select device_id, created_at, luz, arbol,
+         lag(luz)   over w as luz_ant,
+         lag(arbol) over w as arbol_ant
+  from public.reportes
+  window w as (partition by device_id order by created_at)
+),
+u as (select distinct on (device_id) * from public.reportes order by device_id, created_at desc),
+ua as (select * from u where created_at > now() - interval '12 hours'),
+-- recuperación: vecinos que alguna vez reportaron sin luz y su último reporte dice que volvió
+rc as (select device_id, min(created_at) filter (where not luz) as primer_corte from public.reportes group by 1),
+rcu as (select u.luz, u.created_at > rc.primer_corte as actualizo from rc join u using (device_id) where rc.primer_corte is not null),
+-- árboles por zona de ~100 m, con las confirmaciones de otros vecinos posteriores al último reporte
+-- árboles (parche 17): los del reporte de cada vecino + los marcados aparte (tabla arboles), por zona de ~100 m
+ta as (
+  select device_id, coalesce(arbol_lat, lat) as la, coalesce(arbol_lng, lng) as ln, arbol as nivel, foto, created_at, barrio_id from u where arbol > 0
+  union all
+  select device_id, lat, lng, nivel, foto, created_at, barrio_id from public.arboles where not levantado
+),
+zonas as (
+  select round(la::numeric, 3)::text || ',' || round(ln::numeric, 3)::text as zona,
+         count(distinct device_id) as n, max(nivel) as peor, max(created_at) as ult, min(barrio_id) as barrio_id,
+         bool_or(foto is not null) as con_foto
+  from ta group by 1
+),
+zv as (
+  select z.*,
+    (select count(distinct v.device_id) from public.arboles_votos v where v.zona = z.zona and v.sigue and v.created_at > z.ult) as si,
+    (select count(distinct v.device_id) from public.arboles_votos v where v.zona = z.zona and not v.sigue and v.created_at > z.ult) as le,
+    -- "ya lo despejamos" con foto del después, o marcado como ya despejado: alcanza una sola persona
+    (exists (select 1 from public.arboles_votos v where v.zona = z.zona and not v.sigue and v.foto is not null and v.created_at > z.ult)
+     or exists (select 1 from public.arboles a where a.zona = z.zona and a.levantado and a.created_at > z.ult)) as lf
+  from zonas z
+),
+zc as (  -- levantado: 2 vecinos lo dan por levantado, o 1 con foto · confirmado: 2 vecinos, reporte + "sigue ahí", o reporte con foto
+  select *, ((le >= 2 and le > si) or lf) as lev,
+         (not ((le >= 2 and le > si) or lf) and (n >= 2 or si >= 1 or con_foto)) as conf from zv
+),
+serie as (
+  select date_trunc('hour', created_at at time zone 'America/Asuncion') as h,
+         count(*) as n,
+         round(100.0 * avg(luz::int), 1) as luz_pct,
+         count(*) filter (where arbol > 0 and coalesce(arbol_ant, 0) = 0) as arb_n,
+         count(*) filter (where arbol_ant > 0 and arbol = 0) as arb_l
+  from t where created_at > now() - interval '14 days'
+  group by 1
+),
+v as (select * from public.visitas),
+vd as (select device_id, count(distinct sesion) as s,
+              count(distinct (created_at at time zone 'America/Asuncion')::date) as d
+       from v group by 1),
+tramos as (
+  select to_timestamp(floor(extract(epoch from created_at) / 300) * 300) as tramo,
+         count(distinct sesion) as p
+  from v where created_at > now() - interval '14 days'
+  group by 1
+),
+uso_h as (
+  select date_trunc('hour', tramo at time zone 'America/Asuncion') as h, max(p) as pico
+  from tramos group by 1
+)
+select jsonb_build_object(
+  'stats', jsonb_build_object(
+     'reportes',    (select count(*) from public.reportes),
+     'vecinos',     (select count(distinct device_id) from public.reportes),
+     'ultima_hora', (select count(*) from public.reportes where created_at > now() - interval '1 hour'),
+     'barrios',     (select count(distinct barrio_id) from public.reportes where barrio_id is not null),
+     'puntos',      (select count(*) from public.puntos),
+     -- total de la ciudad, igual que el informe en vivo
+     'arb_conf',    (select count(*) from zc where conf),
+     'recup',       (select jsonb_build_object('perdieron', count(*), 'actualizaron', count(*) filter (where actualizo), 'recuperaron', count(*) filter (where luz)) from rcu)),
+  'ventana_h',    12,
+  'desde',        (select min(created_at) from public.reportes),
+  'vecinos',      (select count(distinct device_id) from public.reportes),
+  'reportes',     (select count(*) from public.reportes),
+  'actualizaron', (select count(*) from (select 1 from public.reportes group by device_id having count(*) > 1) x),
+  'pico_hora',    (select jsonb_build_object('h', to_char(h, 'YYYY-MM-DD"T"HH24:00'), 'n', n) from serie order by n desc limit 1),
+  'activos24',    (select count(*) from ua),
+  'luz',          (select round(100.0 * avg(luz::int), 1) from ua),
+  'agua',         (select round(100.0 * avg(agua::int), 1) from ua),
+  'senal',        (select round(100.0 * avg(senal::int), 1) from ua),
+  -- señal por operadora (último reporte de cada vecino en 24 h)
+  'operadoras', (select coalesce(jsonb_agg(jsonb_build_object('op', operadora, 'n', n, 'sin', s0, 'va', s1, 'buena', s2) order by n desc), '[]'::jsonb) from (
+     select operadora, count(*) as n, count(*) filter (where senal_nivel = 0) as s0,
+            count(*) filter (where senal_nivel = 1) as s1, count(*) filter (where senal_nivel = 2) as s2
+     from ua where operadora is not null and operadora <> '' group by 1) z),
+  -- por ciudad (Asunción + Gran Asunción), último reporte de cada vecino en 24 h
+  'ciudades', (select coalesce(jsonb_agg(jsonb_build_object('c', ciudad, 'n', n, 'luz0', l0, 'agua0', a0, 'sen0', s0) order by n desc), '[]'::jsonb) from (
+     select case when ua.barrio_id like '00%' then 'Asunción' else bg.ciudad end as ciudad,
+            count(*) as n, count(*) filter (where not ua.luz) as l0, count(*) filter (where not ua.agua) as a0,
+            count(*) filter (where ua.senal_nivel = 0) as s0
+     from ua left join public.barrios_geo bg on bg.id = ua.barrio_id
+     where ua.barrio_id is not null group by 1) z where ciudad is not null),
+  'luz_volvio',   (select count(*) from t where luz_ant = false and luz = true),
+  'recortes',     (select count(*) from t where luz_ant = true and luz = false),
+  'arboles', jsonb_build_object(
+     'reportados', (select count(*) from t where arbol > 0 and coalesce(arbol_ant, 0) = 0),
+     'levantados', (select count(*) from t where arbol_ant > 0 and arbol = 0),
+     'vigentes',   (select count(*) from u where arbol > 0),
+     'cuadras',    (select count(distinct round(coalesce(arbol_lat, lat)::numeric, 3)::text || ',' || round(coalesce(arbol_lng, lng)::numeric, 3)::text) from u where arbol > 0),
+     -- confirmados, urgentes, por nivel y levantados: mismas reglas que el mapa
+     'confirmados', (select count(*) from zc where conf),
+     'conf_urg',    (select count(*) from zc where conf and peor >= 3),
+     'conf_niv',    (select jsonb_build_object('n1', count(*) filter (where peor = 1), 'n2', count(*) filter (where peor = 2),
+                                               'n3', count(*) filter (where peor = 3), 'n4', count(*) filter (where peor = 4)) from zc where conf),
+     'lev_votos',   (select count(*) from zc where lev),
+     'marcados',    (select count(*) from public.arboles where not levantado),
+     'despejados_sin_reporte', (select count(*) from public.arboles a where a.levantado and not exists (select 1 from zonas z where z.zona = a.zona)),
+     'n1', (select count(*) from u where arbol = 1),
+     'n2', (select count(*) from u where arbol = 2),
+     'n3', (select count(*) from u where arbol = 3),
+     'n4', (select count(*) from u where arbol = 4),
+     'fotos', (select count(*) from public.reportes where foto is not null) + (select count(*) from public.arboles where foto is not null) + (select count(*) from public.arboles_votos where foto is not null)),
+  'barrios', (select coalesce(jsonb_agg(jsonb_build_object('id', barrio_id, 'n', n, 'l', l, 'a', a, 's', s)), '[]'::jsonb) from (
+     select barrio_id, count(*) as n, round(100.0 * avg((not luz)::int)) as l, round(100.0 * avg((not agua)::int)) as a, round(100.0 * avg((not senal)::int)) as s
+     from ua where barrio_id is not null group by 1 having count(*) >= 3) z),
+  -- ranking de barrios: puntos confirmados y cuántos son urgentes
+  'barrios_arb', (select coalesce(jsonb_agg(jsonb_build_object('id', barrio_id, 'v', v, 'u', uu)), '[]'::jsonb) from (
+     select barrio_id, count(*) as v, count(*) filter (where peor >= 3) as uu
+     from zc where conf and barrio_id is not null group by 1) z),
+  'serie', (select coalesce(jsonb_agg(jsonb_build_object('h', to_char(h, 'YYYY-MM-DD"T"HH24:00'), 'n', n, 'luz', luz_pct, 'an', arb_n, 'al', arb_l) order by h), '[]'::jsonb) from serie),
+  'uso', jsonb_build_object(
+     'desde',      (select min(created_at) from v),
+     'personas',   (select count(*) from vd),
+     'nuevas',     (select count(distinct device_id) from v where nuevo),
+     'volvieron',  (select count(*) from vd where s >= 2),
+     'otro_dia',   (select count(*) from vd where d >= 2),
+     'visitas',    (select coalesce(sum(s), 0) from vd),
+     'reportaron', (select count(*) from vd where device_id in (select device_id from public.reportes)),
+     'ahora',      (select count(distinct sesion) from v where created_at > now() - interval '5 minutes'),
+     'p24',        (select count(distinct device_id) from v where created_at > now() - interval '24 hours'),
+     'pico',       (select jsonb_build_object('n', p, 't', to_char(tramo at time zone 'America/Asuncion', 'YYYY-MM-DD"T"HH24:MI')) from tramos order by p desc limit 1),
+     'serie',      (select coalesce(jsonb_agg(jsonb_build_object('h', to_char(h, 'YYYY-MM-DD"T"HH24:00'), 'p', pico) order by h), '[]'::jsonb) from uso_h))
+);
+$$;
+revoke all on function public.informe_calcular() from public, anon, authenticated;
+
+commit;
+
+select public.arboles_refrescar();
+select public.informe_refrescar();
+-- cuántos árboles se recuperaron (total y de las últimas 48 h, que son los que se ven en el mapa)
+select count(*) as recuperados, count(*) filter (where created_at > now() - interval '48 hours') as visibles_en_el_mapa
+from public.arboles a where exists (select 1 from public.reportes r where r.device_id = a.device_id and r.created_at = a.created_at);
+select cron.schedule('arboles-48h', '*/2 * * * *', 'select public.arboles_refrescar()');
+
+
+-- ================= Actualización 18 · Árboles más livianos =================
+-- PARCHE 18 · Árboles más livianos para el celular (v2.4.1)
+-- Supabase → SQL Editor → pegar todo → Run. Se puede correr más de una vez. Requiere el parche 17.
+--   · La copia de árboles de 48 h pasa a filas cortas (la mitad de datos para el celular).
+--   · Los árboles marcados aparte se leen directo de su tabla (son pocos), así que la copia grande
+--     se pide cada 15 minutos en vez de cada 3.
+-- La versión anterior del mapa (arboles_mapa) sigue funcionando mientras se actualizan los celulares.
+
+begin;
+
+create or replace function public.arboles_calcular() returns jsonb
+language sql stable security definer set search_path = public as $$
+with u as (
+  select distinct on (device_id) device_id, lat, lng, arbol_lat, arbol_lng, arbol, foto, created_at, barrio_id
+  from public.reportes where created_at > now() - interval '48 hours'
+  order by device_id, created_at desc
+)
+select jsonb_build_object(
+  -- formato de la v2.4: [device_id, lat, lng, arbol_lat, arbol_lng, nivel, foto, epoch, barrio_id]
+  'r', coalesce((select jsonb_agg(jsonb_build_array(device_id, lat, lng, arbol_lat, arbol_lng, arbol, foto, extract(epoch from created_at)::bigint, barrio_id))
+         from u where arbol > 0), '[]'::jsonb),
+  -- formato corto (v2.4.1): [8 primeros caracteres del celular (o el id entero si es corto), lat, lng, exacta 1/0, nivel, foto, epoch, barrio_id]
+  'c', coalesce((select jsonb_agg(jsonb_build_array(case when length(device_id) > 12 then left(device_id, 8) else device_id end, round(coalesce(arbol_lat, lat)::numeric, 4), round(coalesce(arbol_lng, lng)::numeric, 4),
+                  (arbol_lat is not null)::int, arbol, foto, extract(epoch from created_at)::bigint, barrio_id))
+         from u where arbol > 0), '[]'::jsonb),
+  'm', coalesce((select jsonb_agg(jsonb_build_array(id, device_id, lat, lng, nivel, levantado, foto, extract(epoch from created_at)::bigint, barrio_id) order by id)
+         from public.arboles where created_at > now() - interval '48 hours'), '[]'::jsonb),
+  't', extract(epoch from now())::bigint);
+$$;
+revoke all on function public.arboles_calcular() from public, anon, authenticated;
+
+-- v2.4 (mientras queden celulares con la versión anterior)
+create or replace function public.arboles_mapa() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce((select datos - 'c' from public.arboles_cache where id = 1), '{"r":[],"m":[]}'::jsonb);
+$$;
+-- v2.4.1: solo las filas cortas de los reportes
+create or replace function public.arboles_mapa2() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce((select jsonb_build_object('c', datos->'c', 't', datos->'t') from public.arboles_cache where id = 1), '{"c":[]}'::jsonb);
+$$;
+revoke all on function public.arboles_mapa(), public.arboles_mapa2() from public;
+grant execute on function public.arboles_mapa(), public.arboles_mapa2() to anon, authenticated;
+
+commit;
+
+select public.arboles_refrescar();
+
+
+-- ================= Actualización 19 · Árboles: el estado es el del último reporte =================
+-- PARCHE 19 · Árboles: el estado es el del último reporte (v2.4.4)
+-- Supabase → SQL Editor → pegar todo → Run. Se puede correr más de una vez. Requiere el parche 18.
+--   · Se puede volver a marcar el mismo árbol si cambió su estado (por ejemplo, de "corta el paso" a "ocupa un carril").
+--     Sigue bloqueado repetir el mismo estado en el mismo lugar dentro de 6 h.
+--   · El informe toma el estado del reporte más reciente de cada árbol, no el más grave que alguien marcó.
+--   · Nueva cifra: actualizaciones con mejora (volvió la luz, el agua o la señal), para el informe.
+
+begin;
+
+create or replace function public.arboles_antes_de_insertar() returns trigger
+language plpgsql security definer set search_path = public, extensions as $$
+begin
+  new.created_at := now();
+  new.lat := round(new.lat::numeric, 5); new.lng := round(new.lng::numeric, 5);
+  if (select count(*) from public.arboles where device_id = new.device_id and created_at > now() - interval '1 minute') >= 6 then
+    raise exception 'Esperá un minuto antes de seguir marcando' using errcode = 'P0001';
+  end if;
+  if (select count(*) from public.arboles where device_id = new.device_id and created_at > now() - interval '1 hour') >= 120 then
+    raise exception 'Llegaste al máximo de árboles por hora' using errcode = 'P0001';
+  end if;
+  if exists (select 1 from public.arboles where device_id = new.device_id and levantado = new.levantado and nivel is not distinct from new.nivel
+             and zona = round(new.lat::numeric, 3)::text || ',' || round(new.lng::numeric, 3)::text
+             and created_at > now() - interval '6 hours') then
+    raise exception 'Ya marcaste un árbol en este lugar hace poco' using errcode = 'P0001';
+  end if;
+  select id into new.barrio_id from public.barrios_geo
+    where ST_Intersects(geom, ST_SetSRID(ST_MakePoint(new.lng, new.lat), 4326)) limit 1;
+  return new;
+end $$;
+create or replace function public.informe_calcular() returns jsonb
+language sql stable security definer set search_path = public as $$
+with t as (
+  select device_id, created_at, luz, arbol,
+         lag(luz)   over w as luz_ant,
+         lag(arbol) over w as arbol_ant
+  from public.reportes
+  window w as (partition by device_id order by created_at)
+),
+u as (select distinct on (device_id) * from public.reportes order by device_id, created_at desc),
+ua as (select * from u where created_at > now() - interval '12 hours'),
+-- recuperación: vecinos que alguna vez reportaron sin luz y su último reporte dice que volvió
+rc as (select device_id, min(created_at) filter (where not luz) as primer_corte from public.reportes group by 1),
+rcu as (select u.luz, u.created_at > rc.primer_corte as actualizo from rc join u using (device_id) where rc.primer_corte is not null),
+-- árboles por zona de ~100 m, con las confirmaciones de otros vecinos posteriores al último reporte
+-- árboles (parche 17): los del reporte de cada vecino + los marcados aparte (tabla arboles), por zona de ~100 m
+ta as (
+  select device_id, coalesce(arbol_lat, lat) as la, coalesce(arbol_lng, lng) as ln, arbol as nivel, foto, created_at, barrio_id from u where arbol > 0
+  union all
+  select device_id, lat, lng, nivel, foto, created_at, barrio_id from public.arboles where not levantado
+),
+zonas as (
+  select round(la::numeric, 3)::text || ',' || round(ln::numeric, 3)::text as zona,
+         count(distinct device_id) as n, (array_agg(nivel order by created_at desc))[1] as peor, max(created_at) as ult, min(barrio_id) as barrio_id,
+         bool_or(foto is not null) as con_foto
+  from ta group by 1
+),
+zv as (
+  select z.*,
+    (select count(distinct v.device_id) from public.arboles_votos v where v.zona = z.zona and v.sigue and v.created_at > z.ult) as si,
+    (select count(distinct v.device_id) from public.arboles_votos v where v.zona = z.zona and not v.sigue and v.created_at > z.ult) as le,
+    -- "ya lo despejamos" con foto del después, o marcado como ya despejado: alcanza una sola persona
+    (exists (select 1 from public.arboles_votos v where v.zona = z.zona and not v.sigue and v.foto is not null and v.created_at > z.ult)
+     or exists (select 1 from public.arboles a where a.zona = z.zona and a.levantado and a.created_at > z.ult)) as lf
+  from zonas z
+),
+zc as (  -- levantado: 2 vecinos lo dan por levantado, o 1 con foto · confirmado: 2 vecinos, reporte + "sigue ahí", o reporte con foto
+  select *, ((le >= 2 and le > si) or lf) as lev,
+         (not ((le >= 2 and le > si) or lf) and (n >= 2 or si >= 1 or con_foto)) as conf from zv
+),
+serie as (
+  select date_trunc('hour', created_at at time zone 'America/Asuncion') as h,
+         count(*) as n,
+         round(100.0 * avg(luz::int), 1) as luz_pct,
+         count(*) filter (where arbol > 0 and coalesce(arbol_ant, 0) = 0) as arb_n,
+         count(*) filter (where arbol_ant > 0 and arbol = 0) as arb_l
+  from t where created_at > now() - interval '14 days'
+  group by 1
+),
+v as (select * from public.visitas),
+vd as (select device_id, count(distinct sesion) as s,
+              count(distinct (created_at at time zone 'America/Asuncion')::date) as d
+       from v group by 1),
+tramos as (
+  select to_timestamp(floor(extract(epoch from created_at) / 300) * 300) as tramo,
+         count(distinct sesion) as p
+  from v where created_at > now() - interval '14 days'
+  group by 1
+),
+uso_h as (
+  select date_trunc('hour', tramo at time zone 'America/Asuncion') as h, max(p) as pico
+  from tramos group by 1
+)
+select jsonb_build_object(
+  'stats', jsonb_build_object(
+     'reportes',    (select count(*) from public.reportes),
+     'vecinos',     (select count(distinct device_id) from public.reportes),
+     'ultima_hora', (select count(*) from public.reportes where created_at > now() - interval '1 hour'),
+     'barrios',     (select count(distinct barrio_id) from public.reportes where barrio_id is not null),
+     'puntos',      (select count(*) from public.puntos),
+     -- total de la ciudad, igual que el informe en vivo
+     'arb_conf',    (select count(*) from zc where conf),
+     'recup',       (select jsonb_build_object('perdieron', count(*), 'actualizaron', count(*) filter (where actualizo), 'recuperaron', count(*) filter (where luz)) from rcu)),
+  'ventana_h',    12,
+  'desde',        (select min(created_at) from public.reportes),
+  'vecinos',      (select count(distinct device_id) from public.reportes),
+  'reportes',     (select count(*) from public.reportes),
+  'actualizaron', (select count(*) from (select 1 from public.reportes group by device_id having count(*) > 1) x),
+  'pico_hora',    (select jsonb_build_object('h', to_char(h, 'YYYY-MM-DD"T"HH24:00'), 'n', n) from serie order by n desc limit 1),
+  'activos24',    (select count(*) from ua),
+  'luz',          (select round(100.0 * avg(luz::int), 1) from ua),
+  'agua',         (select round(100.0 * avg(agua::int), 1) from ua),
+  'senal',        (select round(100.0 * avg(senal::int), 1) from ua),
+  -- señal por operadora (último reporte de cada vecino en 24 h)
+  'operadoras', (select coalesce(jsonb_agg(jsonb_build_object('op', operadora, 'n', n, 'sin', s0, 'va', s1, 'buena', s2) order by n desc), '[]'::jsonb) from (
+     select operadora, count(*) as n, count(*) filter (where senal_nivel = 0) as s0,
+            count(*) filter (where senal_nivel = 1) as s1, count(*) filter (where senal_nivel = 2) as s2
+     from ua where operadora is not null and operadora <> '' group by 1) z),
+  -- por ciudad (Asunción + Gran Asunción), último reporte de cada vecino en 24 h
+  'ciudades', (select coalesce(jsonb_agg(jsonb_build_object('c', ciudad, 'n', n, 'luz0', l0, 'agua0', a0, 'sen0', s0) order by n desc), '[]'::jsonb) from (
+     select case when ua.barrio_id like '00%' then 'Asunción' else bg.ciudad end as ciudad,
+            count(*) as n, count(*) filter (where not ua.luz) as l0, count(*) filter (where not ua.agua) as a0,
+            count(*) filter (where ua.senal_nivel = 0) as s0
+     from ua left join public.barrios_geo bg on bg.id = ua.barrio_id
+     where ua.barrio_id is not null group by 1) z where ciudad is not null),
+  'luz_volvio',   (select count(*) from t where luz_ant = false and luz = true),
+  'recortes',     (select count(*) from t where luz_ant = true and luz = false),
+  'arboles', jsonb_build_object(
+     'reportados', (select count(*) from t where arbol > 0 and coalesce(arbol_ant, 0) = 0),
+     'levantados', (select count(*) from t where arbol_ant > 0 and arbol = 0),
+     'vigentes',   (select count(*) from u where arbol > 0),
+     'cuadras',    (select count(distinct round(coalesce(arbol_lat, lat)::numeric, 3)::text || ',' || round(coalesce(arbol_lng, lng)::numeric, 3)::text) from u where arbol > 0),
+     -- confirmados, urgentes, por nivel y levantados: mismas reglas que el mapa
+     'confirmados', (select count(*) from zc where conf),
+     'conf_urg',    (select count(*) from zc where conf and peor >= 3),
+     'conf_niv',    (select jsonb_build_object('n1', count(*) filter (where peor = 1), 'n2', count(*) filter (where peor = 2),
+                                               'n3', count(*) filter (where peor = 3), 'n4', count(*) filter (where peor = 4)) from zc where conf),
+     'lev_votos',   (select count(*) from zc where lev),
+     'marcados',    (select count(*) from public.arboles where not levantado),
+     'despejados_sin_reporte', (select count(*) from public.arboles a where a.levantado and not exists (select 1 from zonas z where z.zona = a.zona)),
+     'n1', (select count(*) from u where arbol = 1),
+     'n2', (select count(*) from u where arbol = 2),
+     'n3', (select count(*) from u where arbol = 3),
+     'n4', (select count(*) from u where arbol = 4),
+     'fotos', (select count(*) from public.reportes where foto is not null) + (select count(*) from public.arboles where foto is not null) + (select count(*) from public.arboles_votos where foto is not null)),
+  'barrios', (select coalesce(jsonb_agg(jsonb_build_object('id', barrio_id, 'n', n, 'l', l, 'a', a, 's', s)), '[]'::jsonb) from (
+     select barrio_id, count(*) as n, round(100.0 * avg((not luz)::int)) as l, round(100.0 * avg((not agua)::int)) as a, round(100.0 * avg((not senal)::int)) as s
+     from ua where barrio_id is not null group by 1 having count(*) >= 3) z),
+  -- ranking de barrios: puntos confirmados y cuántos son urgentes
+  'barrios_arb', (select coalesce(jsonb_agg(jsonb_build_object('id', barrio_id, 'v', v, 'u', uu)), '[]'::jsonb) from (
+     select barrio_id, count(*) as v, count(*) filter (where peor >= 3) as uu
+     from zc where conf and barrio_id is not null group by 1) z),
+  'serie', (select coalesce(jsonb_agg(jsonb_build_object('h', to_char(h, 'YYYY-MM-DD"T"HH24:00'), 'n', n, 'luz', luz_pct, 'an', arb_n, 'al', arb_l) order by h), '[]'::jsonb) from serie),
+  'uso', jsonb_build_object(
+     'desde',      (select min(created_at) from v),
+     'personas',   (select count(*) from vd),
+     'nuevas',     (select count(distinct device_id) from v where nuevo),
+     'volvieron',  (select count(*) from vd where s >= 2),
+     'otro_dia',   (select count(*) from vd where d >= 2),
+     'visitas',    (select coalesce(sum(s), 0) from vd),
+     'reportaron', (select count(*) from vd where device_id in (select device_id from public.reportes)),
+     'ahora',      (select count(distinct sesion) from v where created_at > now() - interval '5 minutes'),
+     'p24',        (select count(distinct device_id) from v where created_at > now() - interval '24 hours'),
+     'pico',       (select jsonb_build_object('n', p, 't', to_char(tramo at time zone 'America/Asuncion', 'YYYY-MM-DD"T"HH24:MI')) from tramos order by p desc limit 1),
+     'serie',      (select coalesce(jsonb_agg(jsonb_build_object('h', to_char(h, 'YYYY-MM-DD"T"HH24:00'), 'p', pico) order by h), '[]'::jsonb) from uso_h))
+);
+$$;
+revoke all on function public.informe_calcular() from public, anon, authenticated;
+
+create or replace function public.panel_tecnico() returns jsonb
+language sql stable security definer set search_path = public, extensions as $$
+  with t as (
+    select luz, agua, senal, arbol,
+           lag(luz) over w as luz_a, lag(agua) over w as agua_a, lag(senal) over w as senal_a, lag(arbol) over w as arbol_a,
+           row_number() over w as nro
+    from public.reportes window w as (partition by device_id order by created_at)
+  ), upd as (select * from t where nro > 1)
+  select jsonb_build_object(
+    'act_total',  (select count(*) from upd),
+    'act_igual',  (select count(*) from upd where luz = luz_a and agua = agua_a and senal = senal_a and arbol is not distinct from arbol_a),
+    'act_arbol',  (select count(*) from upd where luz = luz_a and agua = agua_a and senal = senal_a and arbol is distinct from arbol_a),
+    'act_cambio', (select count(*) from upd where luz <> luz_a or agua <> agua_a or senal <> senal_a),
+    -- mejoras: le volvió la luz, el agua o la señal, y nada empeoró en ese mismo reporte
+    'act_mejora', (select count(*) from upd where (luz > luz_a or agua > agua_a or senal > senal_a) and not (luz < luz_a or agua < agua_a or senal < senal_a)),
+    'sin_barrio', (select count(*) from (select distinct on (device_id) barrio_id from public.reportes order by device_id, created_at desc) z where barrio_id is null),
+    'db_tamano',  pg_size_pretty(pg_database_size(current_database())),
+    'tablas',     (select jsonb_agg(jsonb_build_object('t', relname, 'filas', n_live_tup, 'tam', pg_size_pretty(pg_total_relation_size(relid))) order by pg_total_relation_size(relid) desc) from pg_stat_user_tables where schemaname = 'public'),
+    'cron_ok',    (select count(*) from cron.job_run_details where status = 'succeeded' and start_time > now() - interval '24 hours'),
+    'cron_error', (select count(*) from cron.job_run_details where status = 'failed' and start_time > now() - interval '24 hours'),
+    'conexiones', (select count(*) from pg_stat_activity where datname = current_database())
+  );
+$$;
+revoke all on function public.panel_tecnico() from public, anon, authenticated;
+-- que el informe vea la cifra nueva enseguida (el panel guarda una copia)
+update public.panel_cache set actualizado = now() - interval '1 hour' where id = 1;
+
+commit;
+
+select public.informe_refrescar();

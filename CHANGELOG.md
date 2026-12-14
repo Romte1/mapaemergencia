@@ -16,13 +16,54 @@ Este mapa también se hizo con ideas de la comunidad. Varias propuestas llegaron
 
 Y gracias a los miles de vecinos que reportaron y compartieron el link.
 
+## v2.4.4 · 14/12/2026
+- Árboles: "Sigue ahí" deja elegir cómo está ahora ("Igual que antes", "Ahora: ocupa un carril", etc.). El estado de cada árbol es el del reporte más reciente, no el más grave que alguien marcó: un árbol que pasó de cortar la calle a ocupar un carril ahora se ve así.
+- "En la vereda" pasa a ser "En la vereda o el paseo central", donde se suelen juntar las ramas para despejar las calles.
+- Informe en vivo: la frase principal habla en positivo. Cuando más de la mitad tiene luz, lo dice: "Más de la mitad ya tiene luz: el X% de los que reportaron en las últimas 12 h".
+- Informe en vivo, tarjetas de arriba en positivo: "mejoras reportadas" (volvió la luz, el agua o la señal, sin que nada empeore) como cifra principal con el total de actualizaciones abajo, y "% con luz" en lugar de "% sin luz" (en verde cuando pasa del 50%).
+- Base de datos: parche 19 (se puede volver a marcar el mismo árbol si cambió su estado, el informe toma el último estado y se cuentan las mejoras).
+
+## v2.4.3 · 14/12/2026
+- Informe en vivo: la tarjeta de árboles de arriba muestra primero los árboles despejados (en verde) y abajo cuántos confirmados quedan sin levantar. La frase principal también lo dice: "Ya se despejaron X árboles y quedan confirmados en Y puntos".
+
+## v2.4.2 · 13/12/2026
+- Aviso "Ayudanos a actualizar el mapa": sale como mucho una vez por día en cada celular. Pide actualizar el reporte si volvió la luz o el agua, cuenta que ahora se pueden marcar todos los árboles caídos que se vean y explica "Ya lo despejamos". Trae dos botones: "Actualizar mi reporte" y "Marcar un árbol caído". Se cambia o se apaga desde config.js (AVISO_NUEVO).
+- Novedad del día en el Resumen: "Marcá todos los árboles caídos que veas".
+- Avisos espaciados: como mucho uno por visita y al menos 30 minutos entre uno y otro. Si en una visita salió el aviso de Novedades, en esa visita no se pregunta "¿Cambió algo en tu barrio?".
+- "¿Cambió algo en tu barrio?" pregunta menos: cada 4 h a quien le falta algo (antes 1 h) y cada 12 h a quien tiene todo bien (antes 6 h). Si se cierra, no vuelve por 3 h.
+- Se quitó la pregunta "¿Hay un árbol caído en tu cuadra?": los árboles tienen su propia pestaña.
+- Informe en vivo: los árboles empiezan por lo resuelto, con un recuadro verde de árboles ya despejados (vecinos que avisaron que levantaron el de su cuadra, despejados con votos o con foto del después, y los registrados por cuadrillas).
+
+## v2.4.1 · 13/12/2026
+Árboles más claros y más livianos.
+- Los puntos muy cercanos se unen: lo marcado con ubicación exacta a menos de 50 m es el mismo árbol, y los reportes "en mi cuadra" se suman al árbol exacto que esté a menos de 100 m. Así se ven menos duplicados.
+- Por defecto se ven solo los árboles confirmados (2 vecinos, un "sigue ahí" o una foto), más los que marcaste vos. Los de un solo reporte aparecen con el filtro "Sin confirmar", en gris y con borde punteado.
+- La mitad de datos para el celular: la copia de árboles va en filas cortas y se pide cada 15 minutos; los árboles marcados y despejados se actualizan cada 2 minutos.
+- Los filtros responden al instante: el cálculo se hace una vez y se reutiliza hasta que cambian los datos.
+- Antigüedad: por defecto se ven los árboles con actividad en las últimas 24 h (último reporte o "sigue ahí"), con opción de 6, 12 o 48 h. Un árbol reportado hace 40 h que nadie volvió a confirmar probablemente ya lo levantaron.
+- Lista: nuevo orden "Más recientes", y el botón "Lista" pasa al lado de "Marcar árbol".
+- "📍 Cerca mío": el mapa te ubica con un punto azul y se acerca a tu zona, para no buscar a ciegas.
+- Arreglo: la fila de filtros de árboles se veía aunque la capa Árboles estuviera apagada.
+- Base de datos: parche 18.
+
+## v2.4 · 13/12/2026
+Árboles aparte del reporte de la casa, pensado para las cuadrillas y para quien recorre el barrio marcando árboles.
+- "Reportar" tiene dos pestañas: **Mi casa** (luz, agua y señal) y **Árbol caído**. Cada celular puede marcar todos los árboles que quiera, de a uno, con GPS (siempre una posición nueva) o en el mapa, y con foto. Al terminar, "Marcar otro árbol".
+- Al elegir el estado, cada opción explica qué significa ("Corta el paso: los autos no pueden pasar por esa calle") y se pide marcar lo que se ve, no lo peor que podría pasar.
+- "Sobre cables" tiene color propio (violeta ⚡): es otro trabajo que una calle cortada.
+- Antes y después: en cada árbol, "Ya lo despejamos · foto del después". Con esa foto alcanza una persona para darlo por despejado, y la ficha muestra las dos fotos. También se puede registrar como despejado un árbol que nadie había reportado.
+- Los árboles se ven siempre los de las últimas 48 h, sin importar el período elegido arriba (antes, con 2 h, se veían menos de los que había).
+- Barra de árboles: filtros por Cables, Corta el paso, Carril, Vereda, Con foto y Despejados, y **Lista** ordenada por cercanía, urgencia o barrio, con "Ir" (Google Maps), ruta de hasta 10 paradas y descarga CSV con el filtro aplicado.
+- Se recuperan los árboles que se habían perdido cuando un vecino reportó un segundo árbol (antes cada celular tenía uno solo).
+- Base de datos: parche 17 (tabla de árboles, foto del después y copia de los árboles de 48 h cada 2 minutos).
+
 ## v2.3 · 13/12/2026
 Foco en la recuperación: en estas horas lo más útil es que cada vecino actualice cuando le vuelve la luz, para que el mapa se pinte de verde.
 - Resumen: "Buenas noticias" pasa arriba de todo, con una cifra nueva: de los vecinos que reportaron sin luz y después actualizaron, cuántos ya la recuperaron ("3 de cada 10").
 - Dos botones nuevos ahí mismo: "Actualizar mi reporte" y "Pedir a vecinos que actualicen" (WhatsApp o el menú de compartir del celular).
 - "Buenas noticias" cuenta siempre las últimas 6 h, sin importar el período elegido. El resumen para compartir también usa 6 h y suma la cifra de recuperación.
 - Informe en vivo: recuadro de recuperación, "Progreso" en las últimas 6 h (con el total de 24 h abajo) y "Servicios ahora", ciudades y operadoras con el último reporte de cada vecino en 12 h (antes 24 h). Se aclara que el % sin luz tiende a exagerar, porque quien sigue sin luz reporta más seguido.
-- Textos para compartir: piden reportar y también actualizar cuando vuelve la luz.
+- Textos para compartir: piden reportar y también actualizar cuando vuelve la luz. Novedad del día en el Resumen: "Si te volvió la luz, actualizá".
 - Base de datos: parche 16 (la cifra de recuperación se calcula junto con el informe, cada 5 minutos).
 
 ## v2.2 · 13/12/2026

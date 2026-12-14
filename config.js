@@ -53,7 +53,20 @@ window.CONFIG = {
   GRACIAS: "Gracias a @curcov, @oscarnortiz, @juanpa27, @gomezag, @mkipp77-lab, @mugiwarafx y @marioungui por sus aportes, y a los miles de vecinos que reportaron.",
   // Novedades: en Info se muestran las 2 primeras (texto); en el Resumen, la primera en una línea (titulo).
   // La lista completa está en CHANGELOG.md
+  // aviso que aparece como mucho UNA vez por día en cada celular, al entrar (AVISO_NUEVO: null para apagarlo)
+  AVISO_NUEVO: {
+    id: "ayudanos-13-12",
+    titulo: "Ayudanos a actualizar el mapa",
+    texto: "Queremos que el mapa muestre lo más actual posible, para que se vea dónde ya se resolvió y adónde tienen que ir las cuadrillas.",
+    puntos: [
+      "¿Te volvió la luz o el agua? Actualizá tu reporte: así tu barrio se pinta de verde.",
+      "¿Ves árboles caídos? Ahora podés marcar todos los que veas, uno por uno, con GPS y foto.",
+      "¿Ya levantaron alguno? En Árboles tocá «📍 Cerca mío» para ver los de tu zona, y marcalo con «Ya lo despejamos» y una foto del después."
+    ]
+  },
   NOVEDADES: [
+    { fecha: "13/12 · 18 h", titulo: "Marcá todos los árboles caídos que veas", texto: "Ahora cada persona puede marcar todos los árboles caídos que vea, con GPS y foto, y avisar cuando ya los despejaron. En la capa Árboles hay filtros por urgencia y una lista de los más cercanos." },
+    { fecha: "13/12 · 13 h", titulo: "Si te volvió la luz, actualizá", texto: "Si te volvió la luz, actualizá tu reporte: cada actualización pinta tu barrio de verde. En el Resumen ahora se ve cuántos vecinos ya la recuperaron, con botones para actualizar y para pedirles a tus vecinos que también lo hagan." },
     { fecha: "12/12", titulo: "Sumamos el área metropolitana", texto: "Sumamos el área metropolitana: más de 4 de cada 10 reportes llegaban de fuera de Asunción. Ya se ven los barrios de Lambaré, Fernando de la Mora, Villa Elisa, Luque, San Lorenzo, Ñemby, Mariano Roque Alonso, San Antonio y Capiatá." },
     { fecha: "12/12", titulo: "Resumen renovado", texto: "Resumen renovado, más simple: el período a la vista, gráficos de luz, agua y señal, cifras por ciudad y los 5 barrios más críticos." }
   ],
